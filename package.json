@@ -1,10 +1,11 @@
 {
   "name": "larklite-player",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Reproductor de música y video estilo Lark Player offline",
   "main": "www/index.html",
   "scripts": {
-    "sync": "npx cap sync android",
+    "build": "node scripts/build-web.mjs",
+    "sync": "npm run build && npx cap sync android",
     "android": "npx cap open android"
   },
   "dependencies": {
@@ -13,3 +14,4 @@
     "@capacitor/core": "^8.6.3"
   }
 }
+

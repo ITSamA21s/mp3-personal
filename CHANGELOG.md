@@ -2,6 +2,15 @@
 
 Los cambios publicados se registran aquí por versión. Las fechas corresponden a la publicación en GitHub.
 
+## 1.2.1 — 2026-11-29
+
+### Organización del proyecto
+
+- Separa la estructura HTML, los estilos CSS y la lógica JavaScript en `src/`.
+- Añade una preparación de interfaz web para generar los archivos de `www/` antes de sincronizar Capacitor.
+- Actualiza el flujo de GitHub Actions para preparar la interfaz antes de compilar Android.
+- Incrementa la versión Android a 1.2.1.
+
 ## 1.2.0 — 2026-11-29
 
 ### Rendimiento y audio
@@ -30,3 +39,4 @@ Los cambios publicados se registran aquí por versión. Las fechas corresponden 
 
 - Registra el flujo de compilación Debug con GitHub Actions.
 - Identifica la versión Android como 1.1.0.
+

@@ -27,6 +27,9 @@ jobs:
             npm install @capacitor/core @capacitor/android @capacitor/cli
           fi
 
+      - name: Preparar la interfaz web
+        run: npm run build
+
       - name: Sincronizar Capacitor con Android
         run: npx cap sync android
 
@@ -52,3 +55,4 @@ jobs:
         with:
           name: app-debug-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
+

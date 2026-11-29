@@ -1,6 +1,6 @@
 # LarkLite
 
-LarkLite es un reproductor personal para Android que organiza música y videos guardados en el teléfono. Permite reproducir archivos locales, mantener la música en segundo plano y controlar la reproducción desde Android. Versión actual: 1.2.0.
+LarkLite es un reproductor personal para Android que organiza música y videos guardados en el teléfono. Permite reproducir archivos locales, mantener la música en segundo plano y controlar la reproducción desde Android. Versión actual: 1.2.1.
 
 ## Funciones
 
@@ -24,10 +24,21 @@ Las compilaciones de depuración pueden requerir desinstalar una versión instal
 
 ## Compilar
 
-El flujo de GitHub Actions compila automáticamente la versión Debug en cada actualización de las ramas `main` o `master`. También se puede iniciar manualmente desde la pestaña **Actions** del repositorio.
+El código fuente de la interfaz está organizado así:
 
-La aplicación usa Capacitor para la interfaz y AndroidX Media3 ExoPlayer para la reproducción nativa en segundo plano. Las entradas de versión se mantienen en `package.json` y `android/app/build.gradle`.
+```text
+src/
+├── index.html       Estructura de la interfaz
+├── css/app.css      Estilos
+└── js/app.js        Lógica de reproducción e interfaz
+scripts/build-web.mjs  Copia la fuente a www/ para Capacitor
+```
+
+Edita los archivos de `src/` y ejecuta `npm run sync` para preparar `www/` y sincronizarlo con Android. El flujo de GitHub Actions realiza esos pasos y compila automáticamente la versión Debug en cada actualización de las ramas `main` o `master`. También se puede iniciar manualmente desde la pestaña **Actions** del repositorio.
+
+La aplicación usa Capacitor para la interfaz y AndroidX Media3 ExoPlayer para la reproducción nativa en segundo plano. Las entradas de versión se mantienen en `package.json` y `android/app/build.gradle`. La carpeta `www/` contiene los archivos preparados para Capacitor.
 
 ## Cambios
 
 Consulta el [historial de cambios](CHANGELOG.md) para ver las mejoras y correcciones de cada versión.
+
