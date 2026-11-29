@@ -296,6 +296,10 @@
         }
       }
 
+      function isEqActive() {
+        return state.eqGains.gains.some(gain => Number(gain) !== 0);
+      }
+
       function applyEqGains(gains, presetName = 'Personalizado') {
         state.eqGains = { preset: presetName, gains: [...gains] };
         saveJSON(STORAGE_KEYS.EQ, state.eqGains);
@@ -324,7 +328,7 @@
           btn.className = `pill-btn ${state.eqGains.preset === name ? 'active' : ''}`;
           btn.textContent = name;
           btn.addEventListener('click', () => {
-            initWebAudio();
+            if (name !== 'Normal') initWebAudio();
             applyEqGains(EQ_PRESETS[name], name);
           });
           presetsEl.appendChild(btn);
@@ -1164,7 +1168,7 @@
           } else {
             if (nativePlaybackActive) nativePlayback?.stop().catch(() => {});
             nativePlaybackActive = false;
-            initWebAudio();
+            if (isEqActive()) initWebAudio();
             audioEl.src = track.url;
             audioEl.play().catch(() => {});
           }
@@ -1177,6 +1181,7 @@
 
       function pauseCurrentMedia() {
         if (nativePlaybackActive) nativePlayback?.pause().catch(() => {});
+        if (audioCtx && isEqActive()) audioCtx.suspend().catch(() => {});
         if (!audioEl.paused) audioEl.pause();
         if (!videoEl.paused) videoEl.pause();
       }
@@ -1184,7 +1189,7 @@
       function togglePlayPause() {
         const track = state.tracks.find(t => t.id === state.currentTrackId);
         if (!track) return;
-        initWebAudio();
+        if (isEqActive() && track.type === 'audio') initWebAudio();
         if (track.type === 'video') {
           if (videoEl.paused) videoEl.play();
           else videoEl.pause();
@@ -1252,8 +1257,14 @@
         }
       }
 
-      audioEl.addEventListener('play', () => syncPlayIcons(true));
-      audioEl.addEventListener('pause', () => syncPlayIcons(false));
+      audioEl.addEventListener('play', () => {
+        syncPlayIcons(true);
+        if (audioCtx && isEqActive() && audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+      });
+      audioEl.addEventListener('pause', () => {
+        syncPlayIcons(false);
+        if (audioCtx && isEqActive()) audioCtx.suspend().catch(() => {});
+      });
       audioEl.addEventListener('ended', () => playNext(true));
       audioEl.addEventListener('loadedmetadata', () => {
         const track = state.tracks.find(item => item.id === state.currentTrackId);
