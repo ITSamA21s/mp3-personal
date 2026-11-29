@@ -1780,6 +1780,7 @@
         videoHudVisible: true,
         modalTargetTrackId: null
       };
+      const loadedTrackIds = new Set();
 
       /* ================= DOM REFS ================= */
       const audioEl = document.getElementById('audioEl');
@@ -1953,15 +1954,20 @@
       /* ================= WEB AUDIO EQUALIZER ================= */
       let audioCtx = null;
       let eqFilters = [];
+      let eqCompressor = null;
       let audioSource = null;
       let videoSource = null;
 
-      function initWebAudio() {
+      function initWebAudio(mediaElement = audioEl) {
         try {
           if (!audioCtx) {
             const Ctx = window.AudioContext || window.webkitAudioContext;
             if (!Ctx) return;
-            audioCtx = new Ctx();
+            try {
+              audioCtx = new Ctx({ latencyHint: 'playback' });
+            } catch {
+              audioCtx = new Ctx();
+            }
             eqFilters = EQ_BANDS.map((band, idx) => {
               const filter = audioCtx.createBiquadFilter();
               filter.type = band.type;
@@ -1973,14 +1979,22 @@
             for (let i = 0; i < eqFilters.length - 1; i++) {
               eqFilters[i].connect(eqFilters[i + 1]);
             }
-            eqFilters[eqFilters.length - 1].connect(audioCtx.destination);
+            eqCompressor = audioCtx.createDynamicsCompressor();
+            eqCompressor.threshold.value = -1;
+            eqCompressor.knee.value = 0;
+            eqCompressor.ratio.value = 1;
+            eqCompressor.attack.value = 0.003;
+            eqCompressor.release.value = 0.2;
+            updateEqCompressor(state.eqGains.gains);
+            eqFilters[eqFilters.length - 1].connect(eqCompressor);
+            eqCompressor.connect(audioCtx.destination);
           }
 
-          if (!audioSource) {
+          if (mediaElement === audioEl && !audioSource) {
             audioSource = audioCtx.createMediaElementSource(audioEl);
             audioSource.connect(eqFilters[0]);
           }
-          if (!videoSource) {
+          if (mediaElement === videoEl && !videoSource) {
             videoSource = audioCtx.createMediaElementSource(videoEl);
             videoSource.connect(eqFilters[0]);
           }
@@ -1999,7 +2013,14 @@
         eqFilters.forEach((f, idx) => {
           if (f && f.gain) f.gain.value = gains[idx];
         });
+        updateEqCompressor(gains);
         renderEqUI();
+      }
+
+      function updateEqCompressor(gains) {
+        if (!eqCompressor) return;
+        const hasBoost = gains.some(gain => gain > 0);
+        eqCompressor.ratio.setTargetAtTime(hasBoost ? 8 : 1, audioCtx.currentTime, 0.04);
       }
 
       function renderEqUI() {
@@ -2040,6 +2061,7 @@
             nextGains[idx] = val;
             document.getElementById(`eqDb${idx}`).textContent = `${val > 0 ? '+' : ''}${val}dB`;
             if (eqFilters[idx]) eqFilters[idx].gain.value = val;
+            updateEqCompressor(nextGains);
             state.eqGains = { preset: 'Personalizado', gains: nextGains };
             document.getElementById('eqPresetLabel').textContent = 'Personalizado';
             document.querySelectorAll('#eqPresets .pill-btn').forEach(p => p.classList.remove('active'));
@@ -2117,9 +2139,7 @@
         const trackType = isVideo ? 'video' : 'audio';
         const id = makeTrackId(name, size);
 
-        if (state.tracks.some(t => t.id === id)) {
-          return false;
-        }
+        if (loadedTrackIds.has(id)) return false;
 
         const url = URL.createObjectURL(blob);
         const track = {
@@ -2135,7 +2155,7 @@
         };
 
         state.tracks.push(track);
-        probeDuration(track);
+        loadedTrackIds.add(id);
 
         if (shouldPersist) {
           persistFileToDB(id, blob, name, mimeType, size);
@@ -2150,7 +2170,7 @@
         const parsed = parseFilename(name);
         const isVideo = mimeType.startsWith('video/') || parsed.ext === 'mp4';
         const id = makeTrackId(name, size);
-        if (state.tracks.some(track => track.id === id)) return false;
+        if (loadedTrackIds.has(id)) return false;
         const mediaUrl = window.Capacitor?.convertFileSrc ? window.Capacitor.convertFileSrc(file.url) : file.url;
 
         const track = {
@@ -2167,11 +2187,10 @@
           size
         };
         state.tracks.push(track);
-        probeDuration(track);
+        loadedTrackIds.add(id);
         return true;
       }
 
-      let deviceLibraryAvailable = false;
       let askedAllFilesAccess = false;
       let waitingForAllFilesAccess = false;
       async function loadDownloadsFromDevice() {
@@ -2192,7 +2211,6 @@
           const files = result.files || [];
           let added = 0;
           files.forEach(file => { if (addDeviceMediaFile(file)) added++; });
-          deviceLibraryAvailable = true;
           waitingForAllFilesAccess = false;
           renderAllLists();
           if (added > 0) showToast(`${added} archivo(s) encontrados en Download`);
@@ -2204,21 +2222,27 @@
       }
 
       document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'visible' && (deviceLibraryAvailable || waitingForAllFilesAccess)) {
+        if (document.visibilityState === 'visible' && waitingForAllFilesAccess) {
           waitingForAllFilesAccess = false;
           loadDownloadsFromDevice();
         }
       });
 
-      function probeDuration(track) {
-        const temp = document.createElement(track.type === 'video' ? 'video' : 'audio');
-        temp.preload = 'metadata';
-        temp.src = track.url;
-        temp.onloadedmetadata = () => {
-          track.duration = temp.duration || 0;
-          temp.src = '';
-          renderAllLists();
-        };
+      function updateTrackDuration(track, duration) {
+        if (!Number.isFinite(duration) || duration <= 0) return;
+        if (Math.abs((track.duration || 0) - duration) < 0.5) return;
+        track.duration = duration;
+        const card = Array.from(document.querySelectorAll('.track-card'))
+          .find(item => item.dataset.trackId === track.id);
+        const meta = card?.querySelector('.track-meta');
+        if (!meta) return;
+        let durationLabel = meta.querySelector('[data-duration]');
+        if (!durationLabel) {
+          durationLabel = document.createElement('span');
+          durationLabel.dataset.duration = 'true';
+          meta.append(' • ', durationLabel);
+        }
+        durationLabel.textContent = formatTime(duration);
       }
 
       /* ================= SEARCH INPUTS ================= */
@@ -2248,6 +2272,7 @@
 
         const card = document.createElement('div');
         card.className = `track-card ${isCurrent ? 'playing' : ''}`;
+        card.dataset.trackId = track.id;
         card.innerHTML = `
           <div class="track-thumb">
             ${track.type === 'video'
@@ -2583,8 +2608,6 @@
         const track = state.tracks.find(t => t.id === trackId);
         if (!track) return;
 
-        initWebAudio();
-
         if (queueIds && queueIds.length) {
           state.currentQueue = [...queueIds];
         } else if (!state.currentQueue.includes(trackId)) {
@@ -2594,6 +2617,7 @@
         state.currentTrackId = track.id;
 
         if (track.type === 'video') {
+          initWebAudio(videoEl);
           if (nativePlaybackActive) nativePlayback?.stop().catch(() => {});
           nativePlaybackActive = false;
           audioEl.pause();
@@ -2602,8 +2626,9 @@
           closeVideoPlayer(false);
           if (track.deviceFile && nativePlayback && window.Capacitor?.isNativePlatform?.()) {
             audioEl.pause();
+            const tracksById = new Map(state.tracks.map(item => [item.id, item]));
             const nativeQueue = state.currentQueue
-              .map(id => state.tracks.find(item => item.id === id))
+              .map(id => tracksById.get(id))
               .filter(item => item?.type === 'audio' && item.deviceFile && item.nativeUri);
             if (!nativeQueue.some(item => item.id === track.id)) nativeQueue.unshift(track);
             const nativeStartIndex = Math.max(0, nativeQueue.findIndex(item => item.id === track.id));
@@ -2619,6 +2644,7 @@
           } else {
             if (nativePlaybackActive) nativePlayback?.stop().catch(() => {});
             nativePlaybackActive = false;
+            initWebAudio();
             audioEl.src = track.url;
             audioEl.play().catch(() => {});
           }
@@ -2709,6 +2735,10 @@
       audioEl.addEventListener('play', () => syncPlayIcons(true));
       audioEl.addEventListener('pause', () => syncPlayIcons(false));
       audioEl.addEventListener('ended', () => playNext(true));
+      audioEl.addEventListener('loadedmetadata', () => {
+        const track = state.tracks.find(item => item.id === state.currentTrackId);
+        if (track?.type === 'audio' && !nativePlaybackActive) updateTrackDuration(track, audioEl.duration);
+      });
 
       function syncNativeModes() {
         const repeatMode = state.repeat === 'one' ? 1 : (state.repeat === 'all' ? 2 : 0);
@@ -2733,6 +2763,7 @@
             renderAllLists();
           }
           if (track) {
+            updateTrackDuration(track, nativePlaybackDuration);
             syncPlayIcons(playback.playing);
             if (nativePlaybackDuration > 0 && !isSeekingAudio) {
               const pct = Math.min(100, playback.position / nativePlaybackDuration * 100);
@@ -2744,8 +2775,10 @@
           }
         });
         setInterval(() => {
-          if (nativePlaybackActive) nativePlayback.getPlaybackState().catch(() => {});
-        }, 1000);
+          if (nativePlaybackActive && document.visibilityState === 'visible') {
+            nativePlayback.getPlaybackState().catch(() => {});
+          }
+        }, 1500);
       }
 
       const fpSeek = document.getElementById('fpSeek');
@@ -2891,6 +2924,11 @@
       const videoSeek = document.getElementById('videoSeek');
       const videoUnlockBtn = document.getElementById('videoUnlockBtn');
       const videoSpeedBtn = document.getElementById('videoSpeedBtn');
+
+      videoEl.addEventListener('loadedmetadata', () => {
+        const track = state.tracks.find(item => item.id === state.currentTrackId);
+        if (track?.type === 'video') updateTrackDuration(track, videoEl.duration);
+      });
 
       function openVideoPlayer(track) {
         videoEl.src = track.url;

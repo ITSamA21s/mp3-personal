@@ -36,12 +36,6 @@ public class NativePlaybackPlugin extends Plugin {
     };
 
     @Override
-    public void load() {
-        super.load();
-        ensureController(null);
-    }
-
-    @Override
     protected void handleOnDestroy() {
         if (controller != null) {
             controller.removeListener(playerListener);

@@ -1,1 +1,33 @@
-# mp3-personal
+# LarkLite
+
+LarkLite es un reproductor personal para Android que organiza música y videos guardados en el teléfono. Permite reproducir archivos locales, mantener la música en segundo plano y controlar la reproducción desde Android. Versión actual: 1.2.0.
+
+## Funciones
+
+- Busca archivos MP3 y MP4 en la carpeta `Download` al abrir la aplicación y después de conceder el permiso solicitado por Android.
+- Permite seleccionar manualmente otros archivos de audio y video.
+- Incluye controles para reproducir, pausar, cambiar de pista y ajustar la posición.
+- Muestra la sesión de reproducción en los controles del sistema y en la pantalla bloqueada.
+- Conserva listas, favoritos y preferencias de la aplicación.
+
+## Acceso a archivos
+
+Para buscar automáticamente en `Download`, Android requiere habilitar el acceso especial **Permitir administrar todos los archivos** para LarkLite. El acceso se usa para localizar archivos MP3 y MP4 en esa carpeta. También se pueden cargar archivos mediante el selector del teléfono.
+
+## Instalar la versión de Android
+
+1. Abre la última ejecución de **Compilar APK Android** en [GitHub Actions](https://github.com/ITSamA21s/mp3-personal/actions/workflows/build-apk.yml).
+2. Descarga el artefacto `app-debug-apk` y extrae el archivo APK.
+3. Instala el APK en el teléfono y habilita el acceso a archivos cuando Android lo solicite.
+
+Las compilaciones de depuración pueden requerir desinstalar una versión instalada previamente si Android detecta una firma diferente. Desinstalar borra los datos internos de la aplicación; los archivos originales del teléfono permanecen.
+
+## Compilar
+
+El flujo de GitHub Actions compila automáticamente la versión Debug en cada actualización de las ramas `main` o `master`. También se puede iniciar manualmente desde la pestaña **Actions** del repositorio.
+
+La aplicación usa Capacitor para la interfaz y AndroidX Media3 ExoPlayer para la reproducción nativa en segundo plano. Las entradas de versión se mantienen en `package.json` y `android/app/build.gradle`.
+
+## Cambios
+
+Consulta el [historial de cambios](CHANGELOG.md) para ver las mejoras y correcciones de cada versión.
