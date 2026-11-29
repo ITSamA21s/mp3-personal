@@ -2,6 +2,15 @@
 
 Los cambios publicados se registran aquí por versión. Las fechas corresponden a la publicación en GitHub.
 
+## 1.3.2 — 2026-11-29
+
+### Reproducción y controles Android
+
+- Añade un widget de pantalla de inicio con título, artista, avance y controles de reproducción.
+- Añade el Mini Panel flotante y movible, sincronizado con Media3, con permiso de superposición controlado desde la app.
+- Mantiene activo el manejo de Audio Focus y la pausa automática al desconectar audífonos.
+- El APK usa `versionName 1.3.2` y `versionCode 7`; GitHub Actions publica el artefacto firmado `app-release-apk` cuando la firma está configurada.
+
 ## 1.3.1 — 2026-11-29
 
 ### Biblioteca y experiencia
