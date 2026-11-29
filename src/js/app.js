@@ -80,12 +80,13 @@
         }
       }
 
+      const saveTimers = new Map();
       function saveJSON(key, val) {
-        try {
-          localStorage.setItem(key, JSON.stringify(val));
-        } catch (e) {
-          console.warn('localStorage error:', e);
-        }
+        clearTimeout(saveTimers.get(key));
+        saveTimers.set(key, setTimeout(() => {
+          try { localStorage.setItem(key, JSON.stringify(val)); }
+          catch (e) { console.warn('localStorage error:', e); }
+        }, 500));
       }
 
       function showToast(msg) {
@@ -234,7 +235,20 @@
       function switchTab(tabName) {
         navBtns.forEach(b => b.classList.toggle('active', b.dataset.tab === tabName));
         tabViews.forEach(v => v.classList.toggle('active', v.id === `tab-${tabName}`));
+        if (tabName !== 'videos') closeVideoPlayer(true);
       }
+
+      document.addEventListener('visibilitychange', () => {
+        document.body.classList.toggle('app-hidden', document.hidden);
+        if (!document.hidden) {
+          if (!nativePlaybackActive && audioEl.duration) {
+            const pct = audioEl.currentTime / audioEl.duration * 100;
+            fpSeek.value = pct;
+            document.getElementById('miniProgressFill').style.width = `${pct}%`;
+            document.getElementById('fpCurrentTime').textContent = formatTime(audioEl.currentTime);
+          }
+        }
+      });
 
       navBtns.forEach(btn => {
         btn.addEventListener('click', () => switchTab(btn.dataset.tab));
@@ -1321,13 +1335,12 @@
       let isSeekingAudio = false;
 
       audioEl.addEventListener('timeupdate', () => {
-        if (!audioEl.duration || isSeekingAudio) return;
+        if (document.hidden || !audioEl.duration || isSeekingAudio) return;
         const pct = (audioEl.currentTime / audioEl.duration) * 100;
         fpSeek.value = pct;
         document.getElementById('miniProgressFill').style.width = `${pct}%`;
         document.getElementById('fpCurrentTime').textContent = formatTime(audioEl.currentTime);
         document.getElementById('fpDuration').textContent = formatTime(audioEl.duration);
-        updateMediaSessionPosition(audioEl.duration, audioEl.currentTime, audioEl.playbackRate);
       });
 
       fpSeek.addEventListener('input', () => {
@@ -1526,8 +1539,8 @@
       }
 
       function closeVideoPlayer(stopPlayback = true) {
+        videoEl.pause();
         if (stopPlayback) {
-          videoEl.pause();
           videoEl.removeAttribute('src');
           videoEl.load();
         }
@@ -1546,7 +1559,7 @@
         document.getElementById('videoPlayIcon').innerHTML = PLAY_SVG;
       });
       videoEl.addEventListener('timeupdate', () => {
-        if (!videoEl.duration) return;
+        if (document.hidden || !videoEl.duration) return;
         videoSeek.value = (videoEl.currentTime / videoEl.duration) * 100;
         document.getElementById('videoCurrentTime').textContent = formatTime(videoEl.currentTime);
         document.getElementById('videoDuration').textContent = formatTime(videoEl.duration);
