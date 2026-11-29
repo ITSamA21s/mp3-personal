@@ -1,5 +1,11 @@
 # Historial de cambios
 
+## Próxima actualización
+
+### Biblioteca y experiencia
+
+- Añade orden de canciones por título o artista, conservando la preferencia localmente y manteniendo el orden original como opción.
+
 Los cambios publicados se registran aquí por versión. Las fechas corresponden a la publicación en GitHub.
 
 ## 1.3.0 — 2026-11-29
