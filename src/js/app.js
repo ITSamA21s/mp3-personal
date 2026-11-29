@@ -40,6 +40,7 @@
       const state = {
         tracks: [], // { id, name, title, artist, type: 'audio'|'video', ext, url, duration, size }
         musicSort: loadJSON(STORAGE_KEYS.MUSIC_SORT, 'library'),
+        musicFilter: 'all',
         favorites: new Set(loadJSON(STORAGE_KEYS.FAVORITES, [])),
         playlists: loadJSON(STORAGE_KEYS.PLAYLISTS, []), // [{ id, name, trackIds: [] }]
         activePlaylistView: 'favorites', // 'favorites' or playlist.id
@@ -126,6 +127,230 @@
         return `${name}__${size}`;
       }
 
+      const MAX_ID3_TAG_BYTES = 4 * 1024 * 1024;
+      const MAX_ID3_METADATA_BYTES = 512 * 1024;
+      const MAX_COVER_BYTES = 2 * 1024 * 1024;
+
+      function decodeBase64Bytes(value) {
+        const binary = atob(value || '');
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+        return bytes.buffer;
+      }
+
+      async function readID3TagBuffer(track, sourceFile = null, includeArtwork = false) {
+        if (sourceFile?.slice) {
+          const head = new Uint8Array(await sourceFile.slice(0, 10).arrayBuffer());
+          if (head.length < 10 || head[0] !== 0x49 || head[1] !== 0x44 || head[2] !== 0x33) return head.buffer;
+          const tagSize = ((head[6] & 0x7f) << 21) | ((head[7] & 0x7f) << 14) | ((head[8] & 0x7f) << 7) | (head[9] & 0x7f);
+          const limit = includeArtwork ? MAX_ID3_TAG_BYTES : MAX_ID3_METADATA_BYTES;
+          const length = Math.min(sourceFile.size || 10 + tagSize, 10 + Math.min(tagSize, limit));
+          return sourceFile.slice(0, length).arrayBuffer();
+        }
+        if (track.deviceFile && track.nativeUri && mediaLibrary?.readMp3Tag) {
+          const result = await mediaLibrary.readMp3Tag({ uri: track.nativeUri, includeArtwork });
+          return decodeBase64Bytes(result.data || '');
+        }
+        return new ArrayBuffer(0);
+      }
+
+      function syncSafeSize(bytes, offset) {
+        return ((bytes[offset] & 0x7f) << 21) | ((bytes[offset + 1] & 0x7f) << 14)
+          | ((bytes[offset + 2] & 0x7f) << 7) | (bytes[offset + 3] & 0x7f);
+      }
+
+      function decodeID3Text(bytes, encoding) {
+        let decoderName = 'iso-8859-1';
+        if (encoding === 1) decoderName = 'utf-16';
+        else if (encoding === 2) decoderName = 'utf-16be';
+        else if (encoding === 3) decoderName = 'utf-8';
+        try {
+          return new TextDecoder(decoderName).decode(bytes).replace(/\u0000+$/g, '').trim();
+        } catch {
+          return new TextDecoder().decode(bytes).replace(/\u0000+$/g, '').trim();
+        }
+      }
+
+      function textFrameValue(bytes) {
+        if (!bytes.length) return '';
+        const encoding = bytes[0];
+        let end = bytes.length;
+        if (encoding === 1 || encoding === 2) {
+          for (let i = 1; i + 1 < bytes.length; i += 2) {
+            if (bytes[i] === 0 && bytes[i + 1] === 0) { end = i; break; }
+          }
+        } else {
+          const zero = bytes.indexOf(0, 1);
+          if (zero >= 0) end = zero;
+        }
+        return decodeID3Text(bytes.subarray(1, end), encoding).split('\u0000')[0].trim();
+      }
+
+      function parseID3Picture(bytes, version) {
+        if (bytes.length < 5) return null;
+        const encoding = bytes[0];
+        let cursor = 1;
+        let mime = 'image/jpeg';
+        if (version === 2) {
+          const format = String.fromCharCode(bytes[cursor], bytes[cursor + 1], bytes[cursor + 2]).toUpperCase();
+          mime = format === 'PNG' ? 'image/png' : 'image/jpeg';
+          cursor += 3;
+        } else {
+          const mimeEnd = bytes.indexOf(0, cursor);
+          if (mimeEnd < 0) return null;
+          mime = new TextDecoder('iso-8859-1').decode(bytes.subarray(cursor, mimeEnd)) || mime;
+          cursor = mimeEnd + 1;
+        }
+        if (cursor >= bytes.length) return null;
+        const pictureType = bytes[cursor++];
+        if (encoding === 1 || encoding === 2) {
+          while (cursor + 1 < bytes.length && !(bytes[cursor] === 0 && bytes[cursor + 1] === 0)) cursor += 2;
+          cursor += 2;
+        } else {
+          const descriptionEnd = bytes.indexOf(0, cursor);
+          cursor = descriptionEnd < 0 ? bytes.length : descriptionEnd + 1;
+        }
+        if (cursor >= bytes.length || bytes.length - cursor > MAX_COVER_BYTES) return null;
+        const imageBytes = bytes.subarray(cursor);
+        if (!(mime.startsWith('image/') || imageBytes[0] === 0xff || imageBytes[0] === 0x89)) return null;
+        return { blob: new Blob([imageBytes], { type: mime }), pictureType };
+      }
+
+      function removeID3Unsynchronization(bytes) {
+        const result = new Uint8Array(bytes.length);
+        let length = 0;
+        for (let i = 0; i < bytes.length; i++) {
+          result[length++] = bytes[i];
+          if (bytes[i] === 0xff && bytes[i + 1] === 0x00) i++;
+        }
+        return result.subarray(0, length);
+      }
+
+      function parseID3(buffer, includeArtwork = false) {
+        const bytes = new Uint8Array(buffer);
+        const result = { title: '', artist: '', album: '', cover: null };
+        if (bytes.length < 10 || bytes[0] !== 0x49 || bytes[1] !== 0x44 || bytes[2] !== 0x33) return result;
+        const version = bytes[3];
+        if (version < 2 || version > 4) return result;
+        const tagSize = Math.min(syncSafeSize(bytes, 6), Math.max(0, bytes.length - 10));
+        let cursor = 10;
+        let tagEnd = 10 + tagSize;
+        if (version >= 3 && (bytes[5] & 0x40) && cursor + 4 <= tagEnd) {
+          const extendedSize = version === 4
+            ? syncSafeSize(bytes, cursor)
+            : ((bytes[cursor] * 0x1000000) + (bytes[cursor + 1] << 16) + (bytes[cursor + 2] << 8) + bytes[cursor + 3]);
+          cursor = version === 4 ? cursor + extendedSize : cursor + 4 + extendedSize;
+          if (cursor > tagEnd) return result;
+        }
+        if (version === 4 && (bytes[5] & 0x10)) tagEnd = Math.max(cursor, tagEnd - 10);
+        const textIds = version === 2
+          ? { TT2: 'title', TP1: 'artist', TAL: 'album' }
+          : { TIT2: 'title', TPE1: 'artist', TALB: 'album' };
+        while (cursor < tagEnd) {
+          const headerSize = version === 2 ? 6 : 10;
+          if (cursor + headerSize > tagEnd || bytes[cursor] === 0) break;
+          const idLength = version === 2 ? 3 : 4;
+          const frameId = String.fromCharCode(...bytes.subarray(cursor, cursor + idLength));
+          const frameFlags = version === 2 ? 0 : bytes[cursor + 9];
+          let frameSize = version === 2
+            ? (bytes[cursor + 3] << 16) | (bytes[cursor + 4] << 8) | bytes[cursor + 5]
+            : (version === 4 ? syncSafeSize(bytes, cursor + 4)
+              : ((bytes[cursor + 4] * 0x1000000) + (bytes[cursor + 5] << 16) + (bytes[cursor + 6] << 8) + bytes[cursor + 7]));
+          if (!frameId.trim() || frameSize <= 0 || frameSize > tagEnd - cursor - headerSize) break;
+          if ((version === 3 && (frameFlags & 0xc0)) || (version === 4 && (frameFlags & 0x0c))) {
+            cursor += headerSize + frameSize;
+            continue;
+          }
+          const payloadStart = cursor + headerSize;
+          let payload = bytes.subarray(payloadStart, payloadStart + frameSize);
+          if ((bytes[5] & 0x80) && (textIds[frameId] || (includeArtwork && (frameId === 'APIC' || frameId === 'PIC')))) {
+            payload = removeID3Unsynchronization(payload);
+          }
+          const field = textIds[frameId];
+          if (field && !result[field]) result[field] = textFrameValue(payload);
+          if (includeArtwork && (frameId === 'APIC' || frameId === 'PIC')) {
+            const picture = parseID3Picture(payload, version);
+            if (picture && (!result.cover || picture.pictureType === 3)) result.cover = picture;
+          }
+          cursor = payloadStart + frameSize;
+        }
+        return result;
+      }
+
+      function blobToDataUrl(blob) {
+        return new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result || ''));
+          reader.onerror = () => reject(reader.error || new Error('No se pudo leer la carátula'));
+          reader.readAsDataURL(blob);
+        });
+      }
+
+      async function prepareArtwork(blob) {
+        try {
+          const bitmap = await createImageBitmap(blob);
+          const scale = Math.min(1, 640 / Math.max(bitmap.width, bitmap.height));
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+          canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+          const context = canvas.getContext('2d');
+          context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+          bitmap.close?.();
+          const optimized = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.84));
+          const finalBlob = optimized || blob;
+          return { blob: finalBlob, dataUrl: await blobToDataUrl(finalBlob) };
+        } catch {
+          return { blob, dataUrl: await blobToDataUrl(blob) };
+        }
+      }
+
+      async function ensureTrackMetadata(track, includeArtwork = false, sourceFile = null) {
+        if (track.ext !== 'MP3') return;
+        if (track.metadataPromise) {
+          await track.metadataPromise;
+          if (includeArtwork && !track.artworkLoaded) return ensureTrackMetadata(track, true, sourceFile);
+          return;
+        }
+        if (track.metadataLoaded && (!includeArtwork || track.artworkLoaded)) return;
+        track.metadataPromise = (async () => {
+          try {
+            const data = await readID3TagBuffer(track, sourceFile || track.sourceFile, includeArtwork);
+            const metadata = parseID3(data, includeArtwork);
+            if (metadata.title) track.title = metadata.title;
+            if (metadata.artist) track.artist = metadata.artist;
+            if (metadata.album) track.album = metadata.album;
+            track.metadataLoaded = true;
+            if (includeArtwork) {
+              track.artworkLoaded = true;
+              if (metadata.cover) {
+                const artwork = await prepareArtwork(metadata.cover.blob);
+                if (track.artworkUrl) URL.revokeObjectURL(track.artworkUrl);
+                track.artworkUrl = URL.createObjectURL(artwork.blob);
+                track.artworkData = artwork.dataUrl;
+              }
+            }
+          } catch (error) {
+            track.metadataLoaded = true;
+            if (includeArtwork) track.artworkLoaded = true;
+            console.debug('No se pudieron leer las etiquetas ID3:', track.name, error);
+          } finally {
+            track.metadataPromise = null;
+          }
+        })();
+        await track.metadataPromise;
+      }
+
+      async function runWithConcurrency(items, limit, task) {
+        let cursor = 0;
+        const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+          while (cursor < items.length) {
+            const index = cursor++;
+            await task(items[index]);
+          }
+        });
+        await Promise.all(workers);
+      }
+
       /* ================= INDEXEDDB PERSISTENCE ================= */
       const DB_NAME = 'LarkLiteMediaDB';
       const DB_STORE = 'files';
@@ -177,13 +402,13 @@
           const db = await openMediaDB();
           const tx = db.transaction(DB_STORE, 'readonly');
           const req = tx.objectStore(DB_STORE).getAll();
-          req.onsuccess = () => {
-            const records = req.result || [];
-            if (records.length > 0) {
-              records.forEach(rec => addMediaFile(rec.blob, rec.name, rec.type, rec.size, false));
-              renderAllLists();
-            }
-          };
+          const records = await new Promise((resolve, reject) => {
+            req.onsuccess = () => resolve(req.result || []);
+            req.onerror = () => reject(req.error);
+          });
+          await runWithConcurrency(records, 3, rec => addMediaFile(rec.blob, rec.name, rec.type, rec.size, false));
+          if (records.length) renderAllLists();
+          db.close();
         } catch {}
       }
 
@@ -441,16 +666,15 @@
         const files = Array.from(e.target.files || []);
         if (!files.length) return;
         let added = 0;
-        for (const file of files) {
-          const isAdded = addMediaFile(file, file.name, file.type, file.size, true);
-          if (isAdded) added++;
-        }
+        await runWithConcurrency(files, 3, async file => {
+          if (await addMediaFile(file, file.name, file.type, file.size, true)) added++;
+        });
         fileInput.value = '';
         renderAllLists();
         if (added > 0) showToast(`${added} archivo(s) cargado(s)`);
       });
 
-      function addMediaFile(blob, name, mimeType, size, shouldPersist) {
+      async function addMediaFile(blob, name, mimeType, size, shouldPersist) {
         const parsed = parseFilename(name);
         const isVideo = (mimeType && mimeType.startsWith('video/')) || parsed.ext === 'mp4';
         const trackType = isVideo ? 'video' : 'audio';
@@ -467,6 +691,13 @@
           type: trackType,
           ext: parsed.ext.toUpperCase() || (isVideo ? 'MP4' : 'AUDIO'),
           url,
+          sourceFile: blob,
+          folder: blob.webkitRelativePath?.includes('/') ? blob.webkitRelativePath.split('/').slice(0, -1).join('/') : 'Archivos seleccionados',
+          album: 'Álbum desconocido',
+          artworkUrl: null,
+          artworkData: null,
+          metadataLoaded: false,
+          artworkLoaded: false,
           duration: 0,
           size
         };
@@ -477,10 +708,11 @@
         if (shouldPersist) {
           persistFileToDB(id, blob, name, mimeType, size);
         }
+        if (track.type === 'audio') await ensureTrackMetadata(track, false, blob);
         return true;
       }
 
-      function addDeviceMediaFile(file) {
+      async function addDeviceMediaFile(file) {
         const name = file.name || 'Archivo multimedia';
         const mimeType = file.mimeType || '';
         const size = Number(file.size) || 0;
@@ -500,11 +732,18 @@
           url: mediaUrl,
           nativeUri: file.url,
           deviceFile: true,
+          folder: file.folder || 'Download',
+          album: 'Álbum desconocido',
+          artworkUrl: null,
+          artworkData: null,
+          metadataLoaded: false,
+          artworkLoaded: false,
           duration: 0,
           size
         };
         state.tracks.push(track);
         loadedTrackIds.add(id);
+        if (track.type === 'audio') await ensureTrackMetadata(track, false);
         return true;
       }
 
@@ -527,7 +766,7 @@
           }
           const files = result.files || [];
           let added = 0;
-          files.forEach(file => { if (addDeviceMediaFile(file)) added++; });
+          await runWithConcurrency(files, 3, async file => { if (await addDeviceMediaFile(file)) added++; });
           waitingForAllFilesAccess = false;
           renderAllLists();
           if (added > 0) showToast(`${added} archivo(s) encontrados en Download`);
@@ -579,6 +818,17 @@
       }
 
       bindSearch('searchMusic', 'clearMusic', renderMusicList);
+      document.querySelectorAll('[data-music-filter]').forEach(button => {
+        button.addEventListener('click', () => {
+          state.musicFilter = button.dataset.musicFilter;
+          document.querySelectorAll('[data-music-filter]').forEach(tab => {
+            const active = tab === button;
+            tab.classList.toggle('active', active);
+            tab.setAttribute('aria-selected', String(active));
+          });
+          renderMusicList();
+        });
+      });
       const musicSort = document.getElementById('musicSort');
       musicSort.value = ['library', 'title', 'artist'].includes(state.musicSort) ? state.musicSort : 'library';
       musicSort.addEventListener('change', () => {
@@ -639,6 +889,15 @@
           </div>
         `;
 
+        if (track.type === 'audio' && track.artworkUrl) {
+          const thumb = card.querySelector('.track-thumb');
+          thumb.querySelector('svg')?.remove();
+          const image = document.createElement('img');
+          image.src = track.artworkUrl;
+          image.alt = '';
+          thumb.appendChild(image);
+        }
+
         card.querySelector('.track-select')?.addEventListener('change', event => {
           if (event.target.checked) state.selectedTrackIds.add(track.id);
           else state.selectedTrackIds.delete(track.id);
@@ -678,12 +937,10 @@
         const q = document.getElementById('searchMusic').value.trim().toLowerCase();
         const audioTracks = state.tracks.filter(t => t.type === 'audio');
         const filtered = audioTracks.filter(t =>
-          t.title.toLowerCase().includes(q) || t.artist.toLowerCase().includes(q) || t.name.toLowerCase().includes(q)
+          t.title.toLowerCase().includes(q) || t.artist.toLowerCase().includes(q)
+            || (t.album || '').toLowerCase().includes(q) || (t.folder || '').toLowerCase().includes(q)
+            || t.name.toLowerCase().includes(q)
         );
-        if (state.musicSort !== 'library') {
-          const key = state.musicSort === 'artist' ? 'artist' : 'title';
-          filtered.sort((a, b) => a[key].localeCompare(b[key], 'es', { sensitivity: 'base' }) || a.title.localeCompare(b.title, 'es', { sensitivity: 'base' }));
-        }
         document.getElementById('musicCount').textContent = filtered.length;
         container.innerHTML = '';
 
@@ -701,8 +958,46 @@
           return;
         }
 
-        const queueIds = filtered.map(t => t.id);
-        filtered.forEach(t => container.appendChild(createTrackCard(t, queueIds, null, 'music')));
+        const collator = new Intl.Collator('es', { sensitivity: 'base' });
+        const sortTracks = tracks => {
+          if (state.musicSort === 'library') return tracks;
+          const key = state.musicSort === 'artist' ? 'artist' : 'title';
+          return tracks.sort((a, b) => collator.compare(a[key] || '', b[key] || '') || collator.compare(a.title, b.title));
+        };
+        if (state.musicFilter === 'all') {
+          sortTracks(filtered);
+          const queueIds = filtered.map(track => track.id);
+          filtered.forEach(track => container.appendChild(createTrackCard(track, queueIds, null, 'music')));
+          return;
+        }
+
+        const groupKey = state.musicFilter === 'folder' ? 'folder'
+          : (state.musicFilter === 'artist' ? 'artist' : 'album');
+        const fallbackLabel = state.musicFilter === 'folder' ? 'Archivos seleccionados'
+          : (state.musicFilter === 'artist' ? 'Artista desconocido' : 'Álbum desconocido');
+        const groups = new Map();
+        filtered.forEach(track => {
+          const label = String(track[groupKey] || fallbackLabel).trim() || fallbackLabel;
+          if (!groups.has(label)) groups.set(label, []);
+          groups.get(label).push(track);
+        });
+        [...groups.entries()].sort((a, b) => collator.compare(a[0], b[0])).forEach(([label, tracks]) => {
+          sortTracks(tracks);
+          const section = document.createElement('section');
+          section.className = 'music-group';
+          const heading = document.createElement('div');
+          heading.className = 'music-group-heading';
+          const labelText = document.createElement('span');
+          labelText.textContent = label;
+          const count = document.createElement('span');
+          count.className = 'music-group-count';
+          count.textContent = `${tracks.length} ${tracks.length === 1 ? 'canción' : 'canciones'}`;
+          heading.append(labelText, count);
+          section.appendChild(heading);
+          const queueIds = tracks.map(track => track.id);
+          tracks.forEach(track => section.appendChild(createTrackCard(track, queueIds, null, 'music')));
+          container.appendChild(section);
+        });
       }
 
       function renderVideoList() {
@@ -872,6 +1167,7 @@
         const removedIds = new Set(removed.map(track => track.id));
         for (const track of removed) {
           if (track.url?.startsWith('blob:')) URL.revokeObjectURL(track.url);
+          if (track.artworkUrl) URL.revokeObjectURL(track.artworkUrl);
           state.tracks = state.tracks.filter(item => item.id !== track.id);
           loadedTrackIds.delete(track.id);
           state.favorites.delete(track.id);
@@ -910,6 +1206,13 @@
       }
 
       function clearCurrentTrack() {
+        const previousTrack = state.tracks.find(track => track.id === state.currentTrackId);
+        if (previousTrack?.artworkUrl) URL.revokeObjectURL(previousTrack.artworkUrl);
+        if (previousTrack) {
+          previousTrack.artworkUrl = null;
+          previousTrack.artworkData = null;
+          previousTrack.artworkLoaded = false;
+        }
         nativePlaybackActive = false;
         nativePlaybackDuration = 0;
         audioEl.pause();
@@ -922,6 +1225,14 @@
         state.currentQueue = [];
         state.isPlaying = false;
         miniPlayer.classList.remove('visible');
+        const miniArtwork = document.getElementById('miniArtwork');
+        const fullArtwork = document.getElementById('fpArtwork');
+        miniArtwork.removeAttribute('src');
+        miniArtwork.hidden = true;
+        document.querySelector('.mini-art').classList.remove('has-artwork');
+        fullArtwork.removeAttribute('src');
+        fullArtwork.hidden = true;
+        document.getElementById('fpDisc').classList.remove('has-artwork');
         fullPlayer.classList.remove('open');
         fullPlayer.setAttribute('aria-hidden', 'true');
         syncPlayIcons(false);
@@ -1129,7 +1440,7 @@
           setTimeout(() => URL.revokeObjectURL(blobUrl), 5000);
 
           // Also add directly to local library
-          addMediaFile(blob, filename, blob.type, blob.size, true);
+          await addMediaFile(blob, filename, blob.type, blob.size, true);
           renderAllLists();
 
           downloadStatus.className = 'download-status success';
@@ -1148,10 +1459,18 @@
       const miniPlayer = document.getElementById('miniPlayer');
       const fullPlayer = document.getElementById('fullPlayer');
       const videoOverlay = document.getElementById('videoOverlay');
+      let playRequestSequence = 0;
 
-      function playTrack(trackId, queueIds = null) {
+      async function playTrack(trackId, queueIds = null) {
+        const requestSequence = ++playRequestSequence;
         const track = state.tracks.find(t => t.id === trackId);
         if (!track) return;
+
+        if (track.type === 'audio') await ensureTrackMetadata(track, true);
+        if (requestSequence !== playRequestSequence) return;
+        if (!state.tracks.some(item => item.id === trackId)) return;
+        const previousTrack = state.tracks.find(item => item.id === state.currentTrackId);
+        if (previousTrack && previousTrack.id !== track.id) releaseTrackArtwork(previousTrack);
 
         if (queueIds && queueIds.length) {
           state.currentQueue = [...queueIds];
@@ -1179,7 +1498,14 @@
             const nativeStartIndex = Math.max(0, nativeQueue.findIndex(item => item.id === track.id));
             nativePlaybackActive = true;
             nativePlayback.playQueue({
-              tracks: nativeQueue.map(item => ({ id: item.id, uri: item.nativeUri, title: item.title, artist: item.artist })),
+              tracks: nativeQueue.map(item => ({
+                id: item.id,
+                uri: item.nativeUri,
+                title: item.title,
+                artist: item.artist,
+                album: item.album,
+                artwork: item.artworkData || ''
+              })),
               startIndex: nativeStartIndex
             }).then(() => {
               syncNativeModes();
@@ -1315,11 +1641,20 @@
           nativePlaybackDuration = playback.duration || 0;
           const track = state.tracks.find(item => item.id === playback.mediaId);
           if (track && state.currentTrackId !== track.id) {
+            const previousTrack = state.tracks.find(item => item.id === state.currentTrackId);
+            if (previousTrack) releaseTrackArtwork(previousTrack);
             state.currentTrackId = track.id;
             updateMiniAndFullUI(track);
             miniPlayer.classList.add('visible');
             updateMediaSession(track);
             renderAllLists();
+            if (track.ext === 'MP3' && !track.artworkLoaded) {
+              ensureTrackMetadata(track, true).then(() => {
+                if (state.currentTrackId !== track.id) return;
+                updateMiniAndFullUI(track);
+                updateMediaSession(track);
+              });
+            }
           }
           if (track) {
             updateTrackDuration(track, nativePlaybackDuration);
@@ -1376,7 +1711,31 @@
         document.getElementById('miniArtist').textContent = track.artist;
         document.getElementById('fpTitle').textContent = track.title;
         document.getElementById('fpArtist').textContent = track.artist;
+        const hasArtwork = Boolean(track.artworkUrl);
+        const miniArtwork = document.getElementById('miniArtwork');
+        const miniArt = document.querySelector('.mini-art');
+        const fullArtwork = document.getElementById('fpArtwork');
+        const fullDisc = document.getElementById('fpDisc');
+        for (const [image, container] of [[miniArtwork, miniArt], [fullArtwork, fullDisc]]) {
+          if (hasArtwork) {
+            image.src = track.artworkUrl;
+            image.hidden = false;
+            container.classList.add('has-artwork');
+          } else {
+            image.removeAttribute('src');
+            image.hidden = true;
+            container.classList.remove('has-artwork');
+          }
+        }
         updateFullPlayerFavIcon();
+      }
+
+      function releaseTrackArtwork(track) {
+        if (!track) return;
+        if (track.artworkUrl) URL.revokeObjectURL(track.artworkUrl);
+        track.artworkUrl = null;
+        track.artworkData = null;
+        track.artworkLoaded = false;
       }
 
       function updateFullPlayerFavIcon() {
@@ -1475,7 +1834,7 @@
 
       function updateMediaSession(track) {
         if (!track || !('mediaSession' in navigator) || typeof MediaMetadata === 'undefined') return;
-        const artwork = createMediaArtwork(track);
+        const artwork = track.artworkData || createMediaArtwork(track);
         navigator.mediaSession.metadata = new MediaMetadata({
           title: track.title,
           artist: track.artist || 'LarkLite',

@@ -419,6 +419,54 @@
       color: var(--text-primary);
     }
 
+    .music-filter-tabs {
+      display: flex;
+      gap: 7px;
+      overflow-x: auto;
+      padding: 2px 0 8px;
+      margin-bottom: 4px;
+      scrollbar-width: none;
+    }
+
+    .music-filter-tabs::-webkit-scrollbar { display: none; }
+
+    .music-filter-tab {
+      min-height: 34px;
+      padding: 0 13px;
+      border: 1px solid var(--border-subtle);
+      border-radius: 999px;
+      background: var(--bg-card);
+      color: var(--text-secondary);
+      font: inherit;
+      font-size: 0.76rem;
+      font-weight: 700;
+      white-space: nowrap;
+      cursor: pointer;
+    }
+
+    .music-filter-tab.active {
+      border-color: rgba(var(--accent-rgb), 0.42);
+      background: rgba(var(--accent-rgb), 0.14);
+      color: var(--accent-color);
+    }
+
+    .music-group-heading {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 13px 3px 7px;
+      color: var(--text-primary);
+      font-size: 0.83rem;
+      font-weight: 750;
+    }
+
+    .music-group-count {
+      color: var(--text-muted);
+      font-size: 0.72rem;
+      font-weight: 600;
+    }
+
     /* Section Headers */
     .section-header {
       display: flex;
@@ -533,6 +581,14 @@
       flex-shrink: 0;
       position: relative;
       overflow: hidden;
+    }
+
+    .track-thumb img {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
     }
 
     .track-card.playing .track-thumb {
@@ -891,6 +947,33 @@
       align-items: center;
       justify-content: center;
       flex-shrink: 0;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .player-artwork-image {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      border-radius: inherit;
+    }
+
+    .mini-art.has-artwork svg { display: none; }
+
+    .fp-artwork-image {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      border-radius: 50%;
+      object-fit: cover;
+      z-index: 1;
+    }
+
+    .fp-disc.has-artwork .fp-disc-center { display: none; }
+
+    .music-group {
+      margin-bottom: 8px;
     }
 
     .mini-info {

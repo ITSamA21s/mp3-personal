@@ -7,6 +7,7 @@ import android.os.Build;
 import android.os.Environment;
 import android.provider.Settings;
 import android.webkit.MimeTypeMap;
+import android.util.Base64;
 
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
@@ -19,6 +20,7 @@ import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
 
 import java.io.File;
+import java.io.RandomAccessFile;
 import java.util.Arrays;
 import java.util.Locale;
 
@@ -30,6 +32,7 @@ import java.util.Locale;
     }
 )
 public class MediaLibraryPlugin extends Plugin {
+    private static final int MAX_ID3_TAG_BYTES = 4 * 1024 * 1024;
 
     @PluginMethod
     public void listDownloads(PluginCall call) {
@@ -49,6 +52,53 @@ public class MediaLibraryPlugin extends Plugin {
         } else {
             requestPermissionForAlias("legacy", call, "legacyPermissionCallback");
         }
+    }
+
+    @PluginMethod
+    public void readMp3Tag(PluginCall call) {
+        String uriValue = call.getString("uri", "");
+        boolean includeArtwork = call.getBoolean("includeArtwork", false);
+        if (uriValue.isEmpty()) {
+            call.reject("No se recibió la ubicación del MP3.");
+            return;
+        }
+        new Thread(() -> {
+            try {
+                Uri uri = Uri.parse(uriValue);
+                File downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS).getCanonicalFile();
+                File target = new File(uri.getPath() == null ? "" : uri.getPath()).getCanonicalFile();
+                String downloadsPath = downloads.getPath() + File.separator;
+                if (!"file".equalsIgnoreCase(uri.getScheme())
+                        || !target.getPath().startsWith(downloadsPath)
+                        || !target.getName().toLowerCase(Locale.ROOT).endsWith(".mp3")
+                        || !target.isFile()) {
+                    call.reject("Solo se pueden leer etiquetas de MP3 locales en Download.");
+                    return;
+                }
+                try (RandomAccessFile input = new RandomAccessFile(target, "r")) {
+                    int headerLength = (int) Math.min(10L, input.length());
+                    byte[] header = new byte[headerLength];
+                    input.readFully(header);
+                    int bytesToRead = headerLength;
+                    if (headerLength == 10 && header[0] == 'I' && header[1] == 'D' && header[2] == '3') {
+                        int tagSize = ((header[6] & 0x7f) << 21)
+                            | ((header[7] & 0x7f) << 14)
+                            | ((header[8] & 0x7f) << 7)
+                            | (header[9] & 0x7f);
+                        int readLimit = includeArtwork ? MAX_ID3_TAG_BYTES : 512 * 1024;
+                        bytesToRead = (int) Math.min(input.length(), 10L + Math.min(tagSize, readLimit));
+                    }
+                    byte[] tag = new byte[bytesToRead];
+                    input.seek(0L);
+                    input.readFully(tag);
+                    JSObject result = new JSObject();
+                    result.put("data", Base64.encodeToString(tag, Base64.NO_WRAP));
+                    call.resolve(result);
+                }
+            } catch (Exception exception) {
+                call.reject("No se pudieron leer las etiquetas del MP3.", exception);
+            }
+        }, "LarkLiteId3Read").start();
     }
 
     @PluginMethod
@@ -171,6 +221,11 @@ public class MediaLibraryPlugin extends Plugin {
 
             String mimeType = MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension);
             JSObject file = new JSObject();
+            File downloadsRoot = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+            String relativeFolder = directory.getAbsolutePath().startsWith(downloadsRoot.getAbsolutePath())
+                ? directory.getAbsolutePath().substring(downloadsRoot.getAbsolutePath().length()) : "";
+            relativeFolder = relativeFolder.replace(File.separatorChar, '/');
+            file.put("folder", relativeFolder.isEmpty() ? "Download" : "Download" + relativeFolder);
             file.put("name", name);
             file.put("mimeType", mimeType != null ? mimeType : (extension.equals("mp4") ? "video/mp4" : "audio/mpeg"));
             file.put("size", entry.length());

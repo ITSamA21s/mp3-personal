@@ -62,16 +62,17 @@ public class NativePlaybackPlugin extends Plugin {
                     JSONObject track = tracks.getJSONObject(i);
                     String id = track.optString("id");
                     String uri = track.optString("uri");
+                    String artwork = track.optString("artwork", "");
                     if (id.isEmpty() || uri.isEmpty()) continue;
-                    MediaMetadata metadata = new MediaMetadata.Builder()
+                    MediaMetadata.Builder metadata = new MediaMetadata.Builder()
                         .setTitle(track.optString("title", "Audio"))
                         .setArtist(track.optString("artist", ""))
-                        .setAlbumTitle("LarkLite Reproductor")
-                        .build();
+                        .setAlbumTitle(track.optString("album", "LarkLite Reproductor"));
+                    setArtworkData(metadata, artwork);
                     items.add(new MediaItem.Builder()
                         .setMediaId(id)
                         .setUri(Uri.parse(uri))
-                        .setMediaMetadata(metadata)
+                        .setMediaMetadata(metadata.build())
                         .build());
                 }
                 if (items.isEmpty()) {
@@ -135,11 +136,7 @@ public class NativePlaybackPlugin extends Plugin {
                     .setTitle(title)
                     .setArtist(artist)
                     .setAlbumTitle(album);
-                int separator = artwork.indexOf(',');
-                if (separator >= 0 && separator < artwork.length() - 1) {
-                    byte[] image = Base64.decode(artwork.substring(separator + 1), Base64.DEFAULT);
-                    metadata.setArtworkData(image, MediaMetadata.PICTURE_TYPE_FRONT_COVER);
-                }
+                setArtworkData(metadata, artwork);
                 MediaItem updated = new MediaItem.Builder()
                     .setMediaId(current.mediaId)
                     .setUri(current.localConfiguration.uri)
@@ -151,6 +148,15 @@ public class NativePlaybackPlugin extends Plugin {
                 call.reject("No se pudo actualizar la carátula multimedia.", exception);
             }
         });
+    }
+
+    private static void setArtworkData(MediaMetadata.Builder metadata, String artwork) {
+        int separator = artwork == null ? -1 : artwork.indexOf(',');
+        if (separator < 0 || separator >= artwork.length() - 1) return;
+        byte[] image = Base64.decode(artwork.substring(separator + 1), Base64.DEFAULT);
+        if (image.length > 0 && image.length <= 2 * 1024 * 1024) {
+            metadata.setArtworkData(image, MediaMetadata.PICTURE_TYPE_FRONT_COVER);
+        }
     }
 
     @PluginMethod

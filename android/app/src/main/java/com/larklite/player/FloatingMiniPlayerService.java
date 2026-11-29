@@ -7,6 +7,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.res.ColorStateList;
+import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.graphics.PixelFormat;
 import android.graphics.drawable.GradientDrawable;
@@ -15,12 +16,14 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.SystemClock;
 import android.provider.Settings;
+import android.util.Base64;
 import android.util.DisplayMetrics;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.LinearLayout;
+import android.widget.ImageView;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 
@@ -41,6 +44,7 @@ public class FloatingMiniPlayerService extends Service {
     private TextView artistView;
     private TextView timeView;
     private TextView playPauseView;
+    private ImageView artworkView;
     private ProgressBar progressBar;
     private BroadcastReceiver stateReceiver;
     private boolean receiverRegistered;
@@ -95,6 +99,17 @@ public class FloatingMiniPlayerService extends Service {
         LinearLayout header = new LinearLayout(this);
         header.setGravity(Gravity.CENTER_VERTICAL);
         header.setOrientation(LinearLayout.HORIZONTAL);
+        artworkView = new ImageView(this);
+        artworkView.setImageResource(R.mipmap.ic_launcher);
+        artworkView.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        artworkView.setClipToOutline(true);
+        GradientDrawable artworkBackground = new GradientDrawable();
+        artworkBackground.setColor(COLOR_CARD);
+        artworkBackground.setCornerRadius(dp(8));
+        artworkView.setBackground(artworkBackground);
+        LinearLayout.LayoutParams artworkParams = new LinearLayout.LayoutParams(dp(36), dp(36));
+        artworkParams.rightMargin = dp(10);
+        header.addView(artworkView, artworkParams);
         titleView = new TextView(this);
         titleView.setText("Sin reproducción");
         titleView.setTextColor(Color.WHITE);
@@ -180,6 +195,19 @@ public class FloatingMiniPlayerService extends Service {
                     ? "Sin reproducción" : intent.getStringExtra("title"));
                 String artist = intent.getStringExtra("artist");
                 artistView.setText(artist == null || artist.isEmpty() ? "LarkLite" : artist);
+                String artwork = intent.getStringExtra("artwork");
+                if (artwork == null || artwork.isEmpty()) {
+                    artworkView.setImageResource(R.mipmap.ic_launcher);
+                } else {
+                    try {
+                        byte[] image = Base64.decode(artwork, Base64.DEFAULT);
+                        android.graphics.Bitmap bitmap = BitmapFactory.decodeByteArray(image, 0, image.length);
+                        if (bitmap != null) artworkView.setImageBitmap(bitmap);
+                        else artworkView.setImageResource(R.mipmap.ic_launcher);
+                    } catch (IllegalArgumentException ignored) {
+                        artworkView.setImageResource(R.mipmap.ic_launcher);
+                    }
+                }
                 positionMs = Math.max(0L, intent.getLongExtra("position", 0L));
                 durationMs = Math.max(0L, intent.getLongExtra("duration", 0L));
                 playing = intent.getBooleanExtra("playing", false);

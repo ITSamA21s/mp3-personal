@@ -6,6 +6,7 @@ import android.appwidget.AppWidgetProvider;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.widget.RemoteViews;
 
@@ -38,6 +39,14 @@ public class LarkLiteWidgetProvider extends AppWidgetProvider {
             views.setTextViewText(R.id.widget_title, title);
             views.setTextViewText(R.id.widget_artist, artist);
             views.setTextViewText(R.id.widget_time, format(position) + " / " + format(duration));
+            byte[] artwork = item == null ? null : item.mediaMetadata.artworkData;
+            if (artwork != null && artwork.length > 0) {
+                android.graphics.Bitmap bitmap = BitmapFactory.decodeByteArray(artwork, 0, artwork.length);
+                if (bitmap != null) views.setImageViewBitmap(R.id.widget_artwork, bitmap);
+                else views.setImageViewResource(R.id.widget_artwork, R.mipmap.ic_launcher);
+            } else {
+                views.setImageViewResource(R.id.widget_artwork, R.mipmap.ic_launcher);
+            }
             views.setProgressBar(R.id.widget_progress, 1000,
                 duration > 0 ? (int) Math.min(1000L, position * 1000L / duration) : 0, false);
             views.setTextViewText(R.id.widget_play_pause, playing ? "Ⅱ" : "▶");

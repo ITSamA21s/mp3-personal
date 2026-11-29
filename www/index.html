@@ -64,6 +64,13 @@
           <button class="btn-secondary mini-panel-btn" id="toggleFloatingPlayerBtn" type="button">Mini Panel</button>
         </div>
 
+        <div class="music-filter-tabs" id="musicFilterTabs" role="tablist" aria-label="Filtrar biblioteca de música">
+          <button class="music-filter-tab active" type="button" role="tab" aria-selected="true" data-music-filter="all">Todas</button>
+          <button class="music-filter-tab" type="button" role="tab" aria-selected="false" data-music-filter="folder">Carpetas</button>
+          <button class="music-filter-tab" type="button" role="tab" aria-selected="false" data-music-filter="artist">Artistas</button>
+          <button class="music-filter-tab" type="button" role="tab" aria-selected="false" data-music-filter="album">Álbumes</button>
+        </div>
+
         <div class="search-box">
           <svg class="search-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
             <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
@@ -257,6 +264,7 @@
         <div class="mini-progress-fill" id="miniProgressFill"></div>
       </div>
       <div class="mini-art">
+        <img class="player-artwork-image" id="miniArtwork" alt="Carátula del álbum" hidden />
         <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
           <path d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z"/>
         </svg>
@@ -323,6 +331,7 @@
 
     <div class="fp-artwork-wrap">
       <div class="fp-disc" id="fpDisc">
+        <img class="fp-artwork-image" id="fpArtwork" alt="Carátula del álbum" hidden />
         <div class="fp-disc-center">
           <svg width="32" height="32" viewBox="0 0 24 24" fill="currentColor">
             <path d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z"/>

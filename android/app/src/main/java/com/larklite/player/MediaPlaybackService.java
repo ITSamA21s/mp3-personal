@@ -9,6 +9,7 @@ import androidx.media3.session.MediaSessionService;
 import android.content.Intent;
 import android.os.Handler;
 import android.os.Looper;
+import android.util.Base64;
 
 public class MediaPlaybackService extends MediaSessionService {
     public static final String ACTION_PREVIOUS = "com.larklite.player.widget.PREVIOUS";
@@ -82,6 +83,10 @@ public class MediaPlaybackService extends MediaSessionService {
             .putExtra("duration", duration)
             .putExtra("position", position)
             .putExtra("playing", player.isPlaying());
+        byte[] artwork = item == null ? null : item.mediaMetadata.artworkData;
+        if (artwork != null && artwork.length > 0 && artwork.length <= 2 * 1024 * 1024) {
+            update.putExtra("artwork", Base64.encodeToString(artwork, Base64.NO_WRAP));
+        }
         sendBroadcast(update);
     }
 

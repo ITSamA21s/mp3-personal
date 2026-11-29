@@ -1,6 +1,6 @@
 {
   "name": "larklite-player",
-  "version": "1.3.2",
+  "version": "1.3.3",
   "description": "Reproductor de música y video estilo Lark Player offline",
   "main": "www/index.html",
   "scripts": {

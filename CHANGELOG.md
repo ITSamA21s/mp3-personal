@@ -2,6 +2,15 @@
 
 Los cambios publicados se registran aquí por versión. Las fechas corresponden a la publicación en GitHub.
 
+## 1.3.3 — 2026-11-29
+
+### Metadatos y biblioteca musical
+
+- Lee etiquetas ID3v2 de MP3 para obtener título, artista y álbum leyendo solo el encabezado y los datos de etiqueta, sin copiar el archivo de audio.
+- Muestra la carátula incrustada en los reproductores y sincroniza la portada del tema activo con MediaSession, notificación Android, widget y Mini Panel; conserva la carátula dinámica como respaldo.
+- Añade filtros rápidos de biblioteca por todas las canciones, carpeta, artista y álbum.
+- El APK usa `versionName 1.3.3` y `versionCode 8`; GitHub Actions publica el artefacto firmado `app-release-apk` cuando la firma está configurada.
+
 ## 1.3.2 — 2026-11-29
 
 ### Reproducción y controles Android
