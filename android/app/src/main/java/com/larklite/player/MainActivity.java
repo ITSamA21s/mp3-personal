@@ -6,6 +6,9 @@ import android.os.Build;
 import android.os.Bundle;
 import android.appwidget.AppWidgetManager;
 import android.content.ComponentName;
+import android.content.Intent;
+import android.net.Uri;
+import android.provider.Settings;
 import android.webkit.JavascriptInterface;
 import android.widget.Toast;
 import androidx.core.app.ActivityCompat;
@@ -14,6 +17,7 @@ import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
     private static final int NOTIFICATION_PERMISSION_REQUEST = 7301;
+    private boolean awaitingOverlayPermission;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -53,6 +57,51 @@ public class MainActivity extends BridgeActivity {
                 }
             });
         }
+
+        @JavascriptInterface
+        public void toggleFloatingPlayer() {
+            runOnUiThread(() -> {
+                if (!Settings.canDrawOverlays(MainActivity.this)) {
+                    awaitingOverlayPermission = true;
+                    Intent settingsIntent = new Intent(
+                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        Uri.parse("package:" + getPackageName())
+                    );
+                    try {
+                        startActivity(settingsIntent);
+                    } catch (android.content.ActivityNotFoundException error) {
+                        startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION));
+                    }
+                    Toast.makeText(MainActivity.this, "Activa Permitir mostrar sobre otras apps para usar el Mini Panel.", Toast.LENGTH_LONG).show();
+                    return;
+                }
+                toggleFloatingService();
+            });
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (!awaitingOverlayPermission) return;
+        awaitingOverlayPermission = false;
+        if (Settings.canDrawOverlays(this)) startFloatingService();
+        else Toast.makeText(this, "El Mini Panel necesita permiso para mostrarse sobre otras aplicaciones.", Toast.LENGTH_LONG).show();
+    }
+
+    private void toggleFloatingService() {
+        if (FloatingMiniPlayerService.isRunning()) {
+            stopService(new Intent(this, FloatingMiniPlayerService.class));
+            Toast.makeText(this, "Mini Panel cerrado.", Toast.LENGTH_SHORT).show();
+        } else {
+            startFloatingService();
+        }
+    }
+
+    private void startFloatingService() {
+        if (!Settings.canDrawOverlays(this)) return;
+        startService(new Intent(this, FloatingMiniPlayerService.class));
+        Toast.makeText(this, "Mini Panel activado.", Toast.LENGTH_SHORT).show();
     }
 }
 

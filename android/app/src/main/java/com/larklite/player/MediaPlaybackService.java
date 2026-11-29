@@ -14,6 +14,8 @@ public class MediaPlaybackService extends MediaSessionService {
     public static final String ACTION_PREVIOUS = "com.larklite.player.widget.PREVIOUS";
     public static final String ACTION_PLAY_PAUSE = "com.larklite.player.widget.PLAY_PAUSE";
     public static final String ACTION_NEXT = "com.larklite.player.widget.NEXT";
+    public static final String ACTION_FLOATING_STATE_REQUEST = "com.larklite.player.overlay.STATE_REQUEST";
+    public static final String ACTION_FLOATING_STATE_UPDATE = "com.larklite.player.overlay.STATE_UPDATE";
     private ExoPlayer player;
     private MediaSession mediaSession;
     private final Handler widgetHandler = new Handler(Looper.getMainLooper());
@@ -41,6 +43,7 @@ public class MediaPlaybackService extends MediaSessionService {
             @Override public void onEvents(androidx.media3.common.Player player,
                                            androidx.media3.common.Player.Events events) {
                 LarkLiteWidgetProvider.refreshAll(MediaPlaybackService.this, player);
+                publishFloatingState();
                 widgetHandler.removeCallbacks(widgetRefresh);
                 if (player.isPlaying()) widgetHandler.postDelayed(widgetRefresh, 10000L);
             }
@@ -52,13 +55,34 @@ public class MediaPlaybackService extends MediaSessionService {
     public int onStartCommand(Intent intent, int flags, int startId) {
         if (intent != null && player != null) {
             String action = intent.getAction();
-            if (ACTION_PREVIOUS.equals(action)) player.seekToPreviousMediaItem();
+            if (ACTION_FLOATING_STATE_REQUEST.equals(action)) publishFloatingState();
+            else if (ACTION_PREVIOUS.equals(action)) player.seekToPreviousMediaItem();
             else if (ACTION_NEXT.equals(action)) player.seekToNextMediaItem();
             else if (ACTION_PLAY_PAUSE.equals(action)) {
                 if (player.isPlaying()) player.pause(); else player.play();
             }
         }
         return super.onStartCommand(intent, flags, startId);
+    }
+
+    private void publishFloatingState() {
+        if (player == null) return;
+        androidx.media3.common.MediaItem item = player.getCurrentMediaItem();
+        CharSequence metadataTitle = item == null ? null : item.mediaMetadata.title;
+        CharSequence metadataArtist = item == null ? null : item.mediaMetadata.artist;
+        String title = metadataTitle == null || metadataTitle.length() == 0
+            ? "Sin reproducción" : metadataTitle.toString();
+        String artist = metadataArtist == null ? "" : metadataArtist.toString();
+        long duration = Math.max(0L, player.getDuration());
+        long position = Math.max(0L, player.getCurrentPosition());
+        Intent update = new Intent(ACTION_FLOATING_STATE_UPDATE)
+            .setPackage(getPackageName())
+            .putExtra("title", title)
+            .putExtra("artist", artist)
+            .putExtra("duration", duration)
+            .putExtra("position", position)
+            .putExtra("playing", player.isPlaying());
+        sendBroadcast(update);
     }
 
     @Nullable

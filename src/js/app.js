@@ -227,6 +227,11 @@
         else showToast('En Android, agrega LarkLite desde la lista de widgets de la pantalla de inicio.');
       });
 
+      document.getElementById('toggleFloatingPlayerBtn')?.addEventListener('click', () => {
+        if (window.AndroidBridge?.toggleFloatingPlayer) window.AndroidBridge.toggleFloatingPlayer();
+        else showToast('El Mini Panel flotante está disponible en Android.');
+      });
+
       document.addEventListener('click', (e) => {
         if (!themePopover.contains(e.target) && e.target !== themeBtn) {
           themePopover.classList.remove('open');

@@ -320,6 +320,14 @@
       background: var(--bg-card-hover);
     }
 
+    .mini-panel-btn {
+      flex: 0 0 auto;
+      padding: 0 12px;
+      border-color: rgba(var(--accent-rgb), 0.35);
+      color: var(--accent-color);
+      white-space: nowrap;
+    }
+
     /* Search Bar */
     .search-box {
       position: relative;
