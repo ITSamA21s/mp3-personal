@@ -222,6 +222,11 @@
         themePopover.classList.toggle('open');
       });
 
+      document.getElementById('createWidgetBtn')?.addEventListener('click', () => {
+        if (window.AndroidBridge?.pinHomeScreenWidget) window.AndroidBridge.pinHomeScreenWidget();
+        else showToast('En Android, agrega LarkLite desde la lista de widgets de la pantalla de inicio.');
+      });
+
       document.addEventListener('click', (e) => {
         if (!themePopover.contains(e.target) && e.target !== themeBtn) {
           themePopover.classList.remove('open');

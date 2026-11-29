@@ -4,4 +4,5 @@
     <string name="title_activity_main">LarkLite</string>
     <string name="package_name">com.larklite.player</string>
     <string name="custom_url_scheme">com.larklite.player</string>
+    <string name="larklite_widget_description">Reproductor LarkLite con controles y progreso</string>
 </resources>

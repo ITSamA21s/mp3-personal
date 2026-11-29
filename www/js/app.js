@@ -6,7 +6,8 @@
         THEME: 'larklite_theme_v1',
         FAVORITES: 'larklite_favorites_v1',
         PLAYLISTS: 'larklite_playlists_v1',
-        EQ: 'larklite_eq_v1'
+        EQ: 'larklite_eq_v1',
+        MUSIC_SORT: 'larklite_music_sort_v1'
       };
 
       const THEMES = [
@@ -38,6 +39,7 @@
       /* ================= STATE ================= */
       const state = {
         tracks: [], // { id, name, title, artist, type: 'audio'|'video', ext, url, duration, size }
+        musicSort: loadJSON(STORAGE_KEYS.MUSIC_SORT, 'library'),
         favorites: new Set(loadJSON(STORAGE_KEYS.FAVORITES, [])),
         playlists: loadJSON(STORAGE_KEYS.PLAYLISTS, []), // [{ id, name, trackIds: [] }]
         activePlaylistView: 'favorites', // 'favorites' or playlist.id
@@ -78,12 +80,13 @@
         }
       }
 
+      const saveTimers = new Map();
       function saveJSON(key, val) {
-        try {
-          localStorage.setItem(key, JSON.stringify(val));
-        } catch (e) {
-          console.warn('localStorage error:', e);
-        }
+        clearTimeout(saveTimers.get(key));
+        saveTimers.set(key, setTimeout(() => {
+          try { localStorage.setItem(key, JSON.stringify(val)); }
+          catch (e) { console.warn('localStorage error:', e); }
+        }, 500));
       }
 
       function showToast(msg) {
@@ -219,6 +222,11 @@
         themePopover.classList.toggle('open');
       });
 
+      document.getElementById('createWidgetBtn')?.addEventListener('click', () => {
+        if (window.AndroidBridge?.pinHomeScreenWidget) window.AndroidBridge.pinHomeScreenWidget();
+        else showToast('En Android, agrega LarkLite desde la lista de widgets de la pantalla de inicio.');
+      });
+
       document.addEventListener('click', (e) => {
         if (!themePopover.contains(e.target) && e.target !== themeBtn) {
           themePopover.classList.remove('open');
@@ -232,7 +240,20 @@
       function switchTab(tabName) {
         navBtns.forEach(b => b.classList.toggle('active', b.dataset.tab === tabName));
         tabViews.forEach(v => v.classList.toggle('active', v.id === `tab-${tabName}`));
+        if (tabName !== 'videos') closeVideoPlayer(true);
       }
+
+      document.addEventListener('visibilitychange', () => {
+        document.body.classList.toggle('app-hidden', document.hidden);
+        if (!document.hidden) {
+          if (!nativePlaybackActive && audioEl.duration) {
+            const pct = audioEl.currentTime / audioEl.duration * 100;
+            fpSeek.value = pct;
+            document.getElementById('miniProgressFill').style.width = `${pct}%`;
+            document.getElementById('fpCurrentTime').textContent = formatTime(audioEl.currentTime);
+          }
+        }
+      });
 
       navBtns.forEach(btn => {
         btn.addEventListener('click', () => switchTab(btn.dataset.tab));
@@ -294,6 +315,10 @@
         }
       }
 
+      function isEqActive() {
+        return state.eqGains.gains.some(gain => Number(gain) !== 0);
+      }
+
       function applyEqGains(gains, presetName = 'Personalizado') {
         state.eqGains = { preset: presetName, gains: [...gains] };
         saveJSON(STORAGE_KEYS.EQ, state.eqGains);
@@ -322,7 +347,7 @@
           btn.className = `pill-btn ${state.eqGains.preset === name ? 'active' : ''}`;
           btn.textContent = name;
           btn.addEventListener('click', () => {
-            initWebAudio();
+            if (name !== 'Normal') initWebAudio();
             applyEqGains(EQ_PRESETS[name], name);
           });
           presetsEl.appendChild(btn);
@@ -549,6 +574,13 @@
       }
 
       bindSearch('searchMusic', 'clearMusic', renderMusicList);
+      const musicSort = document.getElementById('musicSort');
+      musicSort.value = ['library', 'title', 'artist'].includes(state.musicSort) ? state.musicSort : 'library';
+      musicSort.addEventListener('change', () => {
+        state.musicSort = musicSort.value;
+        saveJSON(STORAGE_KEYS.MUSIC_SORT, state.musicSort);
+        renderMusicList();
+      });
       bindSearch('searchVideos', 'clearVideos', renderVideoList);
       bindSearch('searchPlaylists', 'clearPlaylists', renderActivePlaylist);
 
@@ -643,6 +675,10 @@
         const filtered = audioTracks.filter(t =>
           t.title.toLowerCase().includes(q) || t.artist.toLowerCase().includes(q) || t.name.toLowerCase().includes(q)
         );
+        if (state.musicSort !== 'library') {
+          const key = state.musicSort === 'artist' ? 'artist' : 'title';
+          filtered.sort((a, b) => a[key].localeCompare(b[key], 'es', { sensitivity: 'base' }) || a.title.localeCompare(b.title, 'es', { sensitivity: 'base' }));
+        }
         document.getElementById('musicCount').textContent = filtered.length;
         container.innerHTML = '';
 
@@ -1151,7 +1187,7 @@
           } else {
             if (nativePlaybackActive) nativePlayback?.stop().catch(() => {});
             nativePlaybackActive = false;
-            initWebAudio();
+            if (isEqActive()) initWebAudio();
             audioEl.src = track.url;
             audioEl.play().catch(() => {});
           }
@@ -1164,6 +1200,7 @@
 
       function pauseCurrentMedia() {
         if (nativePlaybackActive) nativePlayback?.pause().catch(() => {});
+        if (audioCtx && isEqActive()) audioCtx.suspend().catch(() => {});
         if (!audioEl.paused) audioEl.pause();
         if (!videoEl.paused) videoEl.pause();
       }
@@ -1171,7 +1208,7 @@
       function togglePlayPause() {
         const track = state.tracks.find(t => t.id === state.currentTrackId);
         if (!track) return;
-        initWebAudio();
+        if (isEqActive() && track.type === 'audio') initWebAudio();
         if (track.type === 'video') {
           if (videoEl.paused) videoEl.play();
           else videoEl.pause();
@@ -1239,8 +1276,14 @@
         }
       }
 
-      audioEl.addEventListener('play', () => syncPlayIcons(true));
-      audioEl.addEventListener('pause', () => syncPlayIcons(false));
+      audioEl.addEventListener('play', () => {
+        syncPlayIcons(true);
+        if (audioCtx && isEqActive() && audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+      });
+      audioEl.addEventListener('pause', () => {
+        syncPlayIcons(false);
+        if (audioCtx && isEqActive()) audioCtx.suspend().catch(() => {});
+      });
       audioEl.addEventListener('ended', () => playNext(true));
       audioEl.addEventListener('loadedmetadata', () => {
         const track = state.tracks.find(item => item.id === state.currentTrackId);
@@ -1297,13 +1340,12 @@
       let isSeekingAudio = false;
 
       audioEl.addEventListener('timeupdate', () => {
-        if (!audioEl.duration || isSeekingAudio) return;
+        if (document.hidden || !audioEl.duration || isSeekingAudio) return;
         const pct = (audioEl.currentTime / audioEl.duration) * 100;
         fpSeek.value = pct;
         document.getElementById('miniProgressFill').style.width = `${pct}%`;
         document.getElementById('fpCurrentTime').textContent = formatTime(audioEl.currentTime);
         document.getElementById('fpDuration').textContent = formatTime(audioEl.duration);
-        updateMediaSessionPosition(audioEl.duration, audioEl.currentTime, audioEl.playbackRate);
       });
 
       fpSeek.addEventListener('input', () => {
@@ -1502,8 +1544,8 @@
       }
 
       function closeVideoPlayer(stopPlayback = true) {
+        videoEl.pause();
         if (stopPlayback) {
-          videoEl.pause();
           videoEl.removeAttribute('src');
           videoEl.load();
         }
@@ -1522,7 +1564,7 @@
         document.getElementById('videoPlayIcon').innerHTML = PLAY_SVG;
       });
       videoEl.addEventListener('timeupdate', () => {
-        if (!videoEl.duration) return;
+        if (document.hidden || !videoEl.duration) return;
         videoSeek.value = (videoEl.currentTime / videoEl.duration) * 100;
         document.getElementById('videoCurrentTime').textContent = formatTime(videoEl.currentTime);
         document.getElementById('videoDuration').textContent = formatTime(videoEl.duration);
