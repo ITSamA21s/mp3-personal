@@ -6,7 +6,8 @@
         THEME: 'larklite_theme_v1',
         FAVORITES: 'larklite_favorites_v1',
         PLAYLISTS: 'larklite_playlists_v1',
-        EQ: 'larklite_eq_v1'
+        EQ: 'larklite_eq_v1',
+        MUSIC_SORT: 'larklite_music_sort_v1'
       };
 
       const THEMES = [
@@ -38,6 +39,7 @@
       /* ================= STATE ================= */
       const state = {
         tracks: [], // { id, name, title, artist, type: 'audio'|'video', ext, url, duration, size }
+        musicSort: loadJSON(STORAGE_KEYS.MUSIC_SORT, 'library'),
         favorites: new Set(loadJSON(STORAGE_KEYS.FAVORITES, [])),
         playlists: loadJSON(STORAGE_KEYS.PLAYLISTS, []), // [{ id, name, trackIds: [] }]
         activePlaylistView: 'favorites', // 'favorites' or playlist.id
@@ -549,6 +551,13 @@
       }
 
       bindSearch('searchMusic', 'clearMusic', renderMusicList);
+      const musicSort = document.getElementById('musicSort');
+      musicSort.value = ['library', 'title', 'artist'].includes(state.musicSort) ? state.musicSort : 'library';
+      musicSort.addEventListener('change', () => {
+        state.musicSort = musicSort.value;
+        saveJSON(STORAGE_KEYS.MUSIC_SORT, state.musicSort);
+        renderMusicList();
+      });
       bindSearch('searchVideos', 'clearVideos', renderVideoList);
       bindSearch('searchPlaylists', 'clearPlaylists', renderActivePlaylist);
 
@@ -643,6 +652,10 @@
         const filtered = audioTracks.filter(t =>
           t.title.toLowerCase().includes(q) || t.artist.toLowerCase().includes(q) || t.name.toLowerCase().includes(q)
         );
+        if (state.musicSort !== 'library') {
+          const key = state.musicSort === 'artist' ? 'artist' : 'title';
+          filtered.sort((a, b) => a[key].localeCompare(b[key], 'es', { sensitivity: 'base' }) || a.title.localeCompare(b.title, 'es', { sensitivity: 'base' }));
+        }
         document.getElementById('musicCount').textContent = filtered.length;
         container.innerHTML = '';
 
