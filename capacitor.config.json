@@ -1,0 +1,11 @@
+{
+  "appId": "com.larklite.player",
+  "appName": "LarkLite",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "backgroundColor": "#0B0E14"
+  }
+}
