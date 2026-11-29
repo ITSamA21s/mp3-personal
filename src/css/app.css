@@ -1370,3 +1370,9 @@
       transform: translateX(-50%) translateY(0);
     }
 
+
+/* Pause visual animations while the app is backgrounded or the screen is off. */
+body.app-hidden *, body.app-hidden *::before, body.app-hidden *::after {
+  animation-play-state: paused !important;
+  transition-duration: 0s !important;
+}
