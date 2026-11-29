@@ -1,6 +1,6 @@
 # LarkLite
 
-LarkLite es un reproductor personal para Android que organiza música y videos guardados en el teléfono. Permite reproducir archivos locales, mantener la música en segundo plano y controlar la reproducción desde Android. Versión actual: 1.3.0.
+LarkLite es un reproductor personal para Android que organiza música y videos guardados en el teléfono. Permite reproducir archivos locales, mantener la música en segundo plano y controlar la reproducción desde Android. Versión actual: 1.3.1.
 
 ## Funciones
 
@@ -11,6 +11,7 @@ LarkLite es un reproductor personal para Android que organiza música y videos g
 - Genera una carátula para el panel multimedia y sincroniza título, artista, posición y controles.
 - Permite eliminar pistas individualmente o seleccionar varias; los archivos de Download se borran con confirmación.
 - Conserva listas, favoritos y preferencias de la aplicación.
+- Ordena la biblioteca por orden original, título o artista.
 
 ## Acceso a archivos
 
