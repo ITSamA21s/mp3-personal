@@ -1,6 +1,6 @@
 # LarkLite
 
-LarkLite es un reproductor personal para Android que organiza música y videos guardados en el teléfono. Permite reproducir archivos locales, mantener la música en segundo plano y controlar la reproducción desde Android. Versión actual del APK: **1.3.3** (`versionCode 8`).
+LarkLite es un reproductor personal para Android que organiza música y videos guardados en el teléfono. Permite reproducir archivos locales, mantener la música en segundo plano y controlar la reproducción desde Android. Versión actual del APK: **1.3.4** (`versionCode 9`).
 
 ## Funciones
 
@@ -16,6 +16,8 @@ LarkLite es un reproductor personal para Android que organiza música y videos g
 - Ofrece un Mini Panel flotante, movible sobre otras aplicaciones, con controles y progreso sincronizados con Media3.
 - Gestiona Audio Focus y pausa la reproducción al desconectar audífonos.
 - Lee título, artista, álbum y carátula incrustada de MP3 sin duplicar el audio; permite filtrar la biblioteca por carpeta, artista o álbum.
+- Incluye un panel de ajustes para personalizar el tema y el tamaño de texto, administrar widgets, Mini Panel, temporizador, respaldos y pistas ocultas.
+- Renueva el reproductor a pantalla completa con portada destacada, fondo ambiental, cola, velocidad de audio y controles adaptados a las áreas seguras del teléfono.
 
 ## Acceso a archivos
 
@@ -28,7 +30,7 @@ Para buscar automáticamente en `Download`, Android requiere habilitar el acceso
 3. Si la ejecución solo ofrece `app-debug-apk`, esa compilación puede tener una firma distinta y Android podría no permitir instalarla encima de la versión firmada. No desinstales LarkLite si quieres conservar los datos; usa una compilación `app-release-apk` firmada con la misma clave.
 4. Instala el APK. Para activar el Mini Panel, toca **Mini Panel** en la app y permite **Mostrar sobre otras aplicaciones** en los ajustes de Android.
 
-La versión Android se identifica con `versionName` y `versionCode` en `android/app/build.gradle`. La versión actual es `1.3.3` / `8`. Para publicar una versión futura, actualiza ambos valores y `package.json`, y registra sus cambios en `CHANGELOG.md`.
+La versión Android se identifica con `versionName` y `versionCode` en `android/app/build.gradle`. La versión actual es `1.3.4` / `9`. Para publicar una versión futura, actualiza ambos valores y `package.json`, y registra sus cambios en `CHANGELOG.md`.
 
 ## Compilar
 

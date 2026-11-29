@@ -7,7 +7,10 @@
         FAVORITES: 'larklite_favorites_v1',
         PLAYLISTS: 'larklite_playlists_v1',
         EQ: 'larklite_eq_v1',
-        MUSIC_SORT: 'larklite_music_sort_v1'
+        MUSIC_SORT: 'larklite_music_sort_v1',
+        HIDDEN: 'larklite_hidden_tracks_v1',
+        FONT_SIZE: 'larklite_font_size_v1',
+        AUTOPLAY: 'larklite_autoplay_v1'
       };
 
       const THEMES = [
@@ -41,6 +44,10 @@
         tracks: [], // { id, name, title, artist, type: 'audio'|'video', ext, url, duration, size }
         musicSort: loadJSON(STORAGE_KEYS.MUSIC_SORT, 'library'),
         musicFilter: 'all',
+        hiddenTrackIds: new Set(loadJSON(STORAGE_KEYS.HIDDEN, [])),
+        fontSize: loadJSON(STORAGE_KEYS.FONT_SIZE, 'normal'),
+        autoplay: loadJSON(STORAGE_KEYS.AUTOPLAY, true),
+        audioSpeedIndex: 0,
         favorites: new Set(loadJSON(STORAGE_KEYS.FAVORITES, [])),
         playlists: loadJSON(STORAGE_KEYS.PLAYLISTS, []), // [{ id, name, trackIds: [] }]
         activePlaylistView: 'favorites', // 'favorites' or playlist.id
@@ -413,9 +420,28 @@
       }
 
       /* ================= THEME SYSTEM ================= */
-      const themeBtn = document.getElementById('themeBtn');
-      const themePopover = document.getElementById('themePopover');
       const themeSwatches = document.getElementById('themeSwatches');
+      const settingsOverlay = document.getElementById('settingsOverlay');
+
+      function openSettings(sectionId = '') {
+        settingsOverlay.classList.add('open');
+        settingsOverlay.setAttribute('aria-hidden', 'false');
+        if (sectionId) setTimeout(() => document.getElementById(sectionId)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80);
+      }
+      function closeSettings() {
+        settingsOverlay.classList.remove('open');
+        settingsOverlay.setAttribute('aria-hidden', 'true');
+      }
+      document.getElementById('openSettingsBtn').addEventListener('click', () => openSettings());
+      document.getElementById('closeSettingsBtn').addEventListener('click', closeSettings);
+      settingsOverlay.addEventListener('click', event => { if (event.target === settingsOverlay) closeSettings(); });
+      document.addEventListener('keydown', event => { if (event.key === 'Escape' && settingsOverlay.classList.contains('open')) closeSettings(); });
+      document.getElementById('headerSearchBtn').addEventListener('click', () => {
+        const activeTab = document.querySelector('.tab-view.active');
+        const search = activeTab?.querySelector('.search-input');
+        if (search) { search.focus(); search.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+        else document.getElementById('searchMusic').focus();
+      });
 
       function applyTheme(themeId) {
         const theme = THEMES.find(t => t.id === themeId) || THEMES[0];
@@ -435,17 +461,11 @@
           btn.innerHTML = `<span class="swatch-dot" style="background:${t.hex}"></span><span>${t.name}</span>`;
           btn.addEventListener('click', () => {
             applyTheme(t.id);
-            themePopover.classList.remove('open');
             showToast(`Tema: ${t.name}`);
           });
           themeSwatches.appendChild(btn);
         });
       }
-
-      themeBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        themePopover.classList.toggle('open');
-      });
 
       document.getElementById('createWidgetBtn')?.addEventListener('click', () => {
         if (window.AndroidBridge?.pinHomeScreenWidget) window.AndroidBridge.pinHomeScreenWidget();
@@ -456,11 +476,74 @@
         if (window.AndroidBridge?.toggleFloatingPlayer) window.AndroidBridge.toggleFloatingPlayer();
         else showToast('El Mini Panel flotante está disponible en Android.');
       });
+      document.getElementById('rescanMediaBtn')?.addEventListener('click', loadDownloadsFromDevice);
+      const fontSizeOptions = document.querySelectorAll('[data-font-size]');
+      function applyFontSize(value) {
+        state.fontSize = ['compact', 'normal', 'large'].includes(value) ? value : 'normal';
+        document.body.classList.remove('list-font-compact', 'list-font-large');
+        if (state.fontSize !== 'normal') document.body.classList.add(`list-font-${state.fontSize}`);
+        fontSizeOptions.forEach(button => button.classList.toggle('active', button.dataset.fontSize === state.fontSize));
+        saveJSON(STORAGE_KEYS.FONT_SIZE, state.fontSize);
+      }
+      fontSizeOptions.forEach(button => button.addEventListener('click', () => applyFontSize(button.dataset.fontSize)));
+      applyFontSize(state.fontSize);
 
-      document.addEventListener('click', (e) => {
-        if (!themePopover.contains(e.target) && e.target !== themeBtn) {
-          themePopover.classList.remove('open');
+      const hiddenTracksList = document.getElementById('hiddenTracksList');
+      function renderHiddenTracks() {
+        hiddenTracksList.innerHTML = '';
+        const hidden = state.tracks.filter(track => state.hiddenTrackIds.has(track.id));
+        if (!hidden.length) {
+          hiddenTracksList.innerHTML = '<p class="settings-description">No tienes pistas ocultas.</p>';
+          return;
         }
+        hidden.forEach(track => {
+          const row = document.createElement('div');
+          row.className = 'hidden-track-row';
+          const title = document.createElement('span');
+          title.textContent = track.title;
+          const restore = document.createElement('button');
+          restore.type = 'button'; restore.textContent = 'Restaurar';
+          restore.addEventListener('click', () => {
+            state.hiddenTrackIds.delete(track.id);
+            saveJSON(STORAGE_KEYS.HIDDEN, [...state.hiddenTrackIds]);
+            renderHiddenTracks(); renderAllLists();
+          });
+          row.append(title, restore); hiddenTracksList.appendChild(row);
+        });
+      }
+      document.getElementById('toggleHiddenTracksBtn').addEventListener('click', () => {
+        const show = hiddenTracksList.hidden;
+        hiddenTracksList.hidden = !show;
+        renderHiddenTracks();
+      });
+      document.getElementById('exportBackupBtn').addEventListener('click', () => {
+        const backup = { app: 'LarkLite', version: 1, createdAt: new Date().toISOString(), favorites: [...state.favorites], playlists: state.playlists };
+        const url = URL.createObjectURL(new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' }));
+        const link = document.createElement('a'); link.href = url; link.download = `larklite-respaldo-${new Date().toISOString().slice(0, 10)}.json`;
+        document.body.appendChild(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+        showToast('Respaldo exportado');
+      });
+      const backupFileInput = document.getElementById('backupFileInput');
+      document.getElementById('importBackupBtn').addEventListener('click', () => backupFileInput.click());
+      backupFileInput.addEventListener('change', async () => {
+        const file = backupFileInput.files?.[0]; backupFileInput.value = '';
+        if (!file) return;
+        try {
+          const backup = JSON.parse(await file.text());
+          if (backup.app !== 'LarkLite' || !Array.isArray(backup.favorites) || !Array.isArray(backup.playlists)) throw new Error('invalid');
+          state.favorites = new Set(backup.favorites.filter(id => typeof id === 'string'));
+          state.playlists = backup.playlists.filter(item => item && typeof item.id === 'string' && typeof item.name === 'string' && Array.isArray(item.trackIds))
+            .map(item => ({ id: item.id, name: item.name.slice(0, 36), trackIds: item.trackIds.filter(id => typeof id === 'string') }));
+          saveJSON(STORAGE_KEYS.FAVORITES, [...state.favorites]); saveJSON(STORAGE_KEYS.PLAYLISTS, state.playlists);
+          renderAllLists(); showToast('Respaldo importado');
+        } catch { showToast('El archivo de respaldo no es válido'); }
+      });
+      const autoplayToggle = document.getElementById('autoplayToggle');
+      autoplayToggle.checked = Boolean(state.autoplay);
+      autoplayToggle.addEventListener('change', () => {
+        state.autoplay = autoplayToggle.checked;
+        saveJSON(STORAGE_KEYS.AUTOPLAY, state.autoplay);
+        showToast(state.autoplay ? 'Continuación automática activada' : 'Continuación automática desactivada');
       });
 
       /* ================= NAVIGATION TABS ================= */
@@ -861,7 +944,7 @@
             <div class="track-meta">
               <span>${escapeHtml(track.artist)}</span>
               <span>•</span>
-              <span>${track.ext}</span>
+            <span>${escapeHtml(track.album && track.album !== 'Álbum desconocido' ? track.album : (track.folder || track.ext))}</span>
               ${track.duration ? `<span>• ${formatTime(track.duration)}</span>` : ''}
             </div>
           </div>
@@ -881,6 +964,9 @@
             ${playlistContextId && playlistContextId !== 'favorites' ? `
               <button class="mini-action-btn" data-action="remove-from-pl" title="Quitar de la lista" style="color:#FB7185;">✕</button>
             ` : ''}
+            <button class="mini-action-btn" data-action="hide" title="Ocultar pista" aria-label="Ocultar ${escapeHtml(track.title)}">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 3l18 18"/><path d="M10.6 10.6a2 2 0 0 0 2.8 2.8"/><path d="M9.9 5.2A10.8 10.8 0 0 1 12 5c5.5 0 9 7 9 7a16 16 0 0 1-2.2 3.1M6.2 6.2C3.9 7.8 3 12 3 12s3.5 7 9 7a10 10 0 0 0 4-.8"/></svg>
+            </button>
             <button class="mini-action-btn delete-track-btn" data-action="delete-track" title="Eliminar archivo" aria-label="Eliminar ${escapeHtml(track.title)}">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4h6v2"/>
@@ -917,6 +1003,11 @@
             if (act === 'fav') toggleFavorite(track.id);
             else if (act === 'addlist') openPlaylistModal(track.id);
             else if (act === 'remove-from-pl') removeTrackFromPlaylist(playlistContextId, track.id);
+            else if (act === 'hide') {
+              state.hiddenTrackIds.add(track.id);
+              saveJSON(STORAGE_KEYS.HIDDEN, [...state.hiddenTrackIds]);
+              renderAllLists(); renderHiddenTracks(); showToast('Pista ocultada de la biblioteca');
+            }
             else if (act === 'delete-track') deleteTrack(track.id);
             return;
           }
@@ -935,7 +1026,7 @@
       function renderMusicList() {
         const container = document.getElementById('musicList');
         const q = document.getElementById('searchMusic').value.trim().toLowerCase();
-        const audioTracks = state.tracks.filter(t => t.type === 'audio');
+        const audioTracks = state.tracks.filter(t => t.type === 'audio' && !state.hiddenTrackIds.has(t.id));
         const filtered = audioTracks.filter(t =>
           t.title.toLowerCase().includes(q) || t.artist.toLowerCase().includes(q)
             || (t.album || '').toLowerCase().includes(q) || (t.folder || '').toLowerCase().includes(q)
@@ -1003,7 +1094,7 @@
       function renderVideoList() {
         const container = document.getElementById('videoList');
         const q = document.getElementById('searchVideos').value.trim().toLowerCase();
-        const videoTracks = state.tracks.filter(t => t.type === 'video');
+        const videoTracks = state.tracks.filter(t => t.type === 'video' && !state.hiddenTrackIds.has(t.id));
         const filtered = videoTracks.filter(t =>
           t.title.toLowerCase().includes(q) || t.name.toLowerCase().includes(q)
         );
@@ -1171,11 +1262,13 @@
           state.tracks = state.tracks.filter(item => item.id !== track.id);
           loadedTrackIds.delete(track.id);
           state.favorites.delete(track.id);
+          state.hiddenTrackIds.delete(track.id);
           state.playlists.forEach(playlist => {
             playlist.trackIds = playlist.trackIds.filter(id => id !== track.id);
           });
         }
         saveJSON(STORAGE_KEYS.FAVORITES, [...state.favorites]);
+        saveJSON(STORAGE_KEYS.HIDDEN, [...state.hiddenTrackIds]);
         saveJSON(STORAGE_KEYS.PLAYLISTS, state.playlists);
         state.currentQueue = state.currentQueue.filter(id => !removedIds.has(id));
         state.selectedTrackIds.clear();
@@ -1509,6 +1602,7 @@
               startIndex: nativeStartIndex
             }).then(() => {
               syncNativeModes();
+              nativePlayback?.setPlaybackSpeed?.({ speed: [1, 1.25, 1.5][state.audioSpeedIndex] || 1 })?.catch(() => {});
               updateMediaSession(track);
             }).catch(error => {
               nativePlaybackActive = false;
@@ -1520,6 +1614,7 @@
             nativePlaybackActive = false;
             if (isEqActive()) initWebAudio();
             audioEl.src = track.url;
+            audioEl.playbackRate = [1, 1.25, 1.5][state.audioSpeedIndex] || 1;
             audioEl.play().catch(() => {});
           }
           updateMiniAndFullUI(track);
@@ -1552,6 +1647,7 @@
 
       function playNext(auto = false) {
         if (!state.currentQueue.length) return;
+        if (auto && !state.autoplay) return;
         if (nativePlaybackActive) {
           if (auto && state.repeat === 'one') nativePlayback?.seekTo({ seconds: 0 }).then(() => nativePlayback.play()).catch(() => {});
           else nativePlayback?.next().catch(() => {});
@@ -1710,12 +1806,17 @@
         document.getElementById('miniTitle').textContent = track.title;
         document.getElementById('miniArtist').textContent = track.artist;
         document.getElementById('fpTitle').textContent = track.title;
-        document.getElementById('fpArtist').textContent = track.artist;
+        document.getElementById('fpArtist').textContent = track.album && track.album !== 'Álbum desconocido'
+          ? `${track.artist} · ${track.album}` : track.artist;
         const hasArtwork = Boolean(track.artworkUrl);
         const miniArtwork = document.getElementById('miniArtwork');
         const miniArt = document.querySelector('.mini-art');
         const fullArtwork = document.getElementById('fpArtwork');
         const fullDisc = document.getElementById('fpDisc');
+        const ambient = document.getElementById('fpAmbient');
+        ambient.style.backgroundImage = hasArtwork
+          ? `url("${track.artworkUrl}")`
+          : 'radial-gradient(circle at 50% 30%, rgba(var(--accent-rgb),.42), transparent 66%)';
         for (const [image, container] of [[miniArtwork, miniArt], [fullArtwork, fullDisc]]) {
           if (hasArtwork) {
             image.src = track.artworkUrl;
@@ -1727,6 +1828,12 @@
             container.classList.remove('has-artwork');
           }
         }
+        const titleEl = document.getElementById('fpTitle');
+        requestAnimationFrame(() => {
+          const overflow = Math.max(0, titleEl.scrollWidth - titleEl.clientWidth);
+          titleEl.classList.toggle('marquee', overflow > 24);
+          titleEl.style.setProperty('--title-overflow', `${-overflow}px`);
+        });
         updateFullPlayerFavIcon();
       }
 
@@ -1770,9 +1877,46 @@
       document.getElementById('fpAddPlaylistBtn').addEventListener('click', () => {
         if (state.currentTrackId) openPlaylistModal(state.currentTrackId);
       });
+      const queueModal = document.getElementById('queueModal');
+      function openQueue() {
+        const list = document.getElementById('queueTracksList');
+        list.innerHTML = '';
+        const tracks = state.currentQueue.map(id => state.tracks.find(track => track.id === id)).filter(Boolean);
+        if (!tracks.length) list.innerHTML = '<div class="empty-state"><p>No hay pistas en la cola.</p></div>';
+        else tracks.forEach(track => {
+          const row = document.createElement('button'); row.type = 'button';
+          row.className = `queue-track-row ${track.id === state.currentTrackId ? 'active' : ''}`;
+          row.innerHTML = `<span>${track.id === state.currentTrackId ? '♫' : '♪'}</span><span><b>${escapeHtml(track.title)}</b><small>${escapeHtml(track.artist)}</small></span>`;
+          row.addEventListener('click', () => { playTrack(track.id, state.currentQueue); queueModal.classList.remove('open'); });
+          list.appendChild(row);
+        });
+        queueModal.classList.add('open'); queueModal.setAttribute('aria-hidden', 'false');
+      }
+      document.getElementById('fpQueueBtn').addEventListener('click', openQueue);
+      const closeQueue = () => { queueModal.classList.remove('open'); queueModal.setAttribute('aria-hidden', 'true'); };
+      document.getElementById('closeQueueModal').addEventListener('click', closeQueue);
+      queueModal.addEventListener('click', event => { if (event.target === queueModal) closeQueue(); });
+      document.getElementById('fpTimerBtn').addEventListener('click', () => openSettings('playbackSettings'));
+      document.getElementById('fpSpeedBtn').addEventListener('click', event => {
+        const speeds = [1, 1.25, 1.5];
+        state.audioSpeedIndex = (state.audioSpeedIndex + 1) % speeds.length;
+        const speed = speeds[state.audioSpeedIndex];
+        audioEl.playbackRate = speed;
+        if (nativePlaybackActive) nativePlayback?.setPlaybackSpeed?.({ speed })?.catch(() => {});
+        event.currentTarget.textContent = `${Number.isInteger(speed) ? speed.toFixed(1) : speed}×`;
+      });
       document.getElementById('fpOpenEqBtn').addEventListener('click', () => {
         fullPlayer.classList.remove('open');
         switchTab('eq');
+      });
+
+      let playerSwipeStartY = null;
+      document.querySelector('.fp-header').addEventListener('pointerdown', event => { playerSwipeStartY = event.clientY; });
+      document.querySelector('.fp-header').addEventListener('pointerup', event => {
+        if (playerSwipeStartY !== null && event.clientY - playerSwipeStartY > 64) {
+          fullPlayer.classList.remove('open'); fullPlayer.setAttribute('aria-hidden', 'true');
+        }
+        playerSwipeStartY = null;
       });
 
       document.getElementById('shuffleBtn').addEventListener('click', (e) => {

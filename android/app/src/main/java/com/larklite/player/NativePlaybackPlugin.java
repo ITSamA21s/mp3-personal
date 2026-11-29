@@ -199,6 +199,13 @@ public class NativePlaybackPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void setPlaybackSpeed(PluginCall call) {
+        double requested = call.getDouble("speed", 1.0);
+        float speed = (float) Math.max(0.5, Math.min(2.0, requested));
+        withController(call, controller -> controller.setPlaybackSpeed(speed));
+    }
+
+    @PluginMethod
     public void getPlaybackState(PluginCall call) {
         withController(call, controller -> emitPlaybackState());
     }

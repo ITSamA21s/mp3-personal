@@ -2,6 +2,16 @@
 
 Los cambios publicados se registran aquí por versión. Las fechas corresponden a la publicación en GitHub.
 
+## 1.3.4 — 2026-11-29
+
+### Rediseño visual y controles personales
+
+- Simplifica la cabecera y agrupa apariencia, integración Android, privacidad, respaldos y reproducción en un panel de ajustes.
+- Añade selección de tamaño de texto, pistas ocultas restaurables y exportación/importación de favoritos y listas en JSON.
+- Renueva el reproductor de pantalla completa con carátula cuadrada, fondo ambiental, acceso a cola, temporizador y velocidad de audio.
+- Mejora las tarjetas de biblioteca, el acceso de búsqueda y las áreas seguras de Android; mantiene las animaciones pausadas en segundo plano.
+- El APK usa `versionName 1.3.4` y `versionCode 9`; GitHub Actions publica el artefacto firmado `app-release-apk` cuando la firma está configurada.
+
 ## 1.3.3 — 2026-11-29
 
 ### Metadatos y biblioteca musical
