@@ -389,6 +389,43 @@
       border-radius: 99px;
     }
 
+    .list-tools {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      flex-wrap: wrap;
+      gap: 5px;
+      margin-left: auto;
+    }
+
+    .list-tool-btn {
+      min-height: 32px;
+      padding: 0 9px;
+      border: 1px solid var(--border-subtle);
+      border-radius: 9px;
+      background: var(--bg-card);
+      color: var(--text-secondary);
+      font: inherit;
+      font-size: 0.72rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .list-tool-btn[aria-pressed="true"] {
+      color: var(--accent-color);
+      border-color: rgba(var(--accent-rgb), 0.5);
+    }
+
+    .list-tool-btn.danger,
+    .delete-track-btn {
+      color: #FB7185;
+    }
+
+    .list-tool-btn:disabled {
+      opacity: 0.45;
+      cursor: default;
+    }
+
     /* Track List & Cards */
     .track-list {
       display: flex;
@@ -406,6 +443,17 @@
       padding: 10px 12px;
       cursor: pointer;
       transition: background var(--transition-fast), border-color var(--transition-fast), transform var(--transition-fast);
+    }
+
+    .track-card.selectable {
+      cursor: pointer;
+    }
+
+    .track-select {
+      width: 18px;
+      height: 18px;
+      flex: 0 0 18px;
+      accent-color: var(--accent-color);
     }
 
     .track-card:active {
@@ -471,6 +519,17 @@
       align-items: center;
       gap: 4px;
       flex-shrink: 0;
+    }
+
+    @media (max-width: 420px) {
+      .section-header {
+        flex-wrap: wrap;
+      }
+
+      .list-tools {
+        width: 100%;
+        margin-left: 0;
+      }
     }
 
     .mini-action-btn {

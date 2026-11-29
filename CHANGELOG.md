@@ -2,6 +2,16 @@
 
 Los cambios publicados se registran aquí por versión. Las fechas corresponden a la publicación en GitHub.
 
+## 1.3.0 — 2026-11-29
+
+### Reproducción y biblioteca
+
+- Añade carátula multimedia generada según el color de acento y sincroniza los metadatos y posición de reproducción con Android.
+- Solicita el permiso de notificaciones en Android 13 o posterior y mantiene la sesión multimedia a cargo del servicio Android de reproducción.
+- Añade eliminación individual, selección múltiple y vaciado de listas con confirmación.
+- Elimina descargas MP3/MP4 de la carpeta `Download` y limpia las referencias de la biblioteca, favoritos y listas personalizadas.
+- Actualiza la versión Android a 1.3.0.
+
 ## 1.2.1 — 2026-11-29
 
 ### Organización del proyecto

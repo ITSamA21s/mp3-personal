@@ -7,7 +7,7 @@ import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.session.MediaSession;
 import androidx.media3.session.MediaSessionService;
 
-public class PlaybackService extends MediaSessionService {
+public class MediaPlaybackService extends MediaSessionService {
     private ExoPlayer player;
     private MediaSession mediaSession;
 
@@ -45,3 +45,4 @@ public class PlaybackService extends MediaSessionService {
         super.onDestroy();
     }
 }
+

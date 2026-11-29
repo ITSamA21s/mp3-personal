@@ -2,6 +2,7 @@ package com.larklite.player;
 
 import android.content.ComponentName;
 import android.net.Uri;
+import android.util.Base64;
 
 import androidx.annotation.Nullable;
 import androidx.media3.common.MediaItem;
@@ -117,6 +118,65 @@ public class NativePlaybackPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void updateMetadata(PluginCall call) {
+        String mediaId = call.getString("id", "");
+        String title = call.getString("title", "Audio");
+        String artist = call.getString("artist", "");
+        String album = call.getString("album", "LarkLite Reproductor");
+        String artwork = call.getString("artwork", "");
+        withController(call, player -> {
+            MediaItem current = player.getCurrentMediaItem();
+            if (current == null || !current.mediaId.equals(mediaId) || current.localConfiguration == null) {
+                call.resolve();
+                return;
+            }
+            try {
+                MediaMetadata.Builder metadata = new MediaMetadata.Builder()
+                    .setTitle(title)
+                    .setArtist(artist)
+                    .setAlbumTitle(album);
+                int separator = artwork.indexOf(',');
+                if (separator >= 0 && separator < artwork.length() - 1) {
+                    byte[] image = Base64.decode(artwork.substring(separator + 1), Base64.DEFAULT);
+                    metadata.setArtworkData(image, MediaMetadata.PICTURE_TYPE_FRONT_COVER);
+                }
+                MediaItem updated = new MediaItem.Builder()
+                    .setMediaId(current.mediaId)
+                    .setUri(current.localConfiguration.uri)
+                    .setMediaMetadata(metadata.build())
+                    .build();
+                player.replaceMediaItem(player.getCurrentMediaItemIndex(), updated);
+                call.resolve();
+            } catch (Exception exception) {
+                call.reject("No se pudo actualizar la carátula multimedia.", exception);
+            }
+        });
+    }
+
+    @PluginMethod
+    public void removeTracks(PluginCall call) {
+        JSArray tracks = call.getArray("ids");
+        if (tracks == null || tracks.length() == 0) {
+            call.resolve();
+            return;
+        }
+        withController(call, player -> {
+            List<String> ids = new ArrayList<>();
+            for (int i = 0; i < tracks.length(); i++) {
+                String id = tracks.optString(i, "");
+                if (!id.isEmpty()) ids.add(id);
+            }
+            for (int i = player.getMediaItemCount() - 1; i >= 0; i--) {
+                if (ids.contains(player.getMediaItemAt(i).mediaId)
+                        && i != player.getCurrentMediaItemIndex()) {
+                    player.removeMediaItem(i);
+                }
+            }
+            call.resolve();
+        });
+    }
+
+    @PluginMethod
     public void seekTo(PluginCall call) {
         long positionMs = Math.max(0L, (long) (call.getDouble("seconds", 0.0) * 1000));
         withController(call, controller -> controller.seekTo(positionMs));
@@ -158,7 +218,7 @@ public class NativePlaybackPlugin extends Plugin {
             return;
         }
         if (controllerFuture == null) {
-            SessionToken token = new SessionToken(getContext(), new ComponentName(getContext(), PlaybackService.class));
+            SessionToken token = new SessionToken(getContext(), new ComponentName(getContext(), MediaPlaybackService.class));
             controllerFuture = new MediaController.Builder(getContext(), token).buildAsync();
             controllerFuture.addListener(() -> {
                 try {
@@ -190,3 +250,4 @@ public class NativePlaybackPlugin extends Plugin {
         notifyListeners("playbackState", state);
     }
 }
+

@@ -1,6 +1,6 @@
 # LarkLite
 
-LarkLite es un reproductor personal para Android que organiza música y videos guardados en el teléfono. Permite reproducir archivos locales, mantener la música en segundo plano y controlar la reproducción desde Android. Versión actual: 1.2.1.
+LarkLite es un reproductor personal para Android que organiza música y videos guardados en el teléfono. Permite reproducir archivos locales, mantener la música en segundo plano y controlar la reproducción desde Android. Versión actual: 1.3.0.
 
 ## Funciones
 
@@ -8,6 +8,8 @@ LarkLite es un reproductor personal para Android que organiza música y videos g
 - Permite seleccionar manualmente otros archivos de audio y video.
 - Incluye controles para reproducir, pausar, cambiar de pista y ajustar la posición.
 - Muestra la sesión de reproducción en los controles del sistema y en la pantalla bloqueada.
+- Genera una carátula para el panel multimedia y sincroniza título, artista, posición y controles.
+- Permite eliminar pistas individualmente o seleccionar varias; los archivos de Download se borran con confirmación.
 - Conserva listas, favoritos y preferencias de la aplicación.
 
 ## Acceso a archivos
@@ -34,7 +36,7 @@ src/
 scripts/build-web.mjs  Copia la fuente a www/ para Capacitor
 ```
 
-Edita los archivos de `src/` y ejecuta `npm run sync` para preparar `www/` y sincronizarlo con Android. El flujo de GitHub Actions realiza esos pasos y compila automáticamente la versión Debug en cada actualización de las ramas `main` o `master`. También se puede iniciar manualmente desde la pestaña **Actions** del repositorio.
+Edita los archivos de `src/` y ejecuta `npm run sync` para preparar `www/` y sincronizarlo con Android. La sesión multimedia y el servicio de reproducción en primer plano se encuentran en `android/app/src/main/java/com/larklite/player/`. El flujo de GitHub Actions realiza esos pasos y compila automáticamente la versión Debug en cada actualización de las ramas `main` o `master`. También se puede iniciar manualmente desde la pestaña **Actions** del repositorio.
 
 La aplicación usa Capacitor para la interfaz y AndroidX Media3 ExoPlayer para la reproducción nativa en segundo plano. Las entradas de versión se mantienen en `package.json` y `android/app/build.gradle`. La carpeta `www/` contiene los archivos preparados para Capacitor.
 

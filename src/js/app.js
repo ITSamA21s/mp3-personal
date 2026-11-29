@@ -52,7 +52,9 @@
         videoSpeedIdx: 1,
         videoLocked: false,
         videoHudVisible: true,
-        modalTargetTrackId: null
+        modalTargetTrackId: null,
+        selectionContext: null,
+        selectedTrackIds: new Set()
       };
       const loadedTrackIds = new Set();
 
@@ -153,9 +155,18 @@
       async function removeFileFromDB(id) {
         try {
           const db = await openMediaDB();
-          const tx = db.transaction(DB_STORE, 'readwrite');
-          tx.objectStore(DB_STORE).delete(id);
-        } catch {}
+          await new Promise((resolve, reject) => {
+            const tx = db.transaction(DB_STORE, 'readwrite');
+            tx.objectStore(DB_STORE).delete(id);
+            tx.oncomplete = resolve;
+            tx.onerror = () => reject(tx.error);
+            tx.onabort = () => reject(tx.error);
+          });
+          db.close();
+        } catch (error) {
+          console.warn('No se pudo quitar el archivo de la biblioteca local:', error);
+          throw error;
+        }
       }
 
       async function restoreFilesFromDB() {
@@ -184,6 +195,8 @@
         document.documentElement.style.setProperty('--accent-rgb', theme.rgb);
         localStorage.setItem(STORAGE_KEYS.THEME, theme.id);
         renderThemeSwatches(theme.id);
+        const currentTrack = state.tracks.find(track => track.id === state.currentTrackId);
+        if (currentTrack?.type === 'audio') updateMediaSession(currentTrack);
       }
 
       function renderThemeSwatches(activeId) {
@@ -540,14 +553,16 @@
       bindSearch('searchPlaylists', 'clearPlaylists', renderActivePlaylist);
 
       /* ================= RENDER LISTS ================= */
-      function createTrackCard(track, queueIds, playlistContextId = null) {
+      function createTrackCard(track, queueIds, playlistContextId = null, listContext = '') {
         const isCurrent = state.currentTrackId === track.id;
         const isFav = state.favorites.has(track.id);
+        const selecting = state.selectionContext === listContext;
 
         const card = document.createElement('div');
-        card.className = `track-card ${isCurrent ? 'playing' : ''}`;
+        card.className = `track-card ${isCurrent ? 'playing' : ''} ${selecting ? 'selectable' : ''}`;
         card.dataset.trackId = track.id;
         card.innerHTML = `
+          ${selecting ? `<input class="track-select" type="checkbox" aria-label="Seleccionar ${escapeHtml(track.title)}" ${state.selectedTrackIds.has(track.id) ? 'checked' : ''} />` : ''}
           <div class="track-thumb">
             ${track.type === 'video'
               ? '<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 3 20 12 6 21 6 3"/></svg>'
@@ -579,10 +594,26 @@
             ${playlistContextId && playlistContextId !== 'favorites' ? `
               <button class="mini-action-btn" data-action="remove-from-pl" title="Quitar de la lista" style="color:#FB7185;">✕</button>
             ` : ''}
+            <button class="mini-action-btn delete-track-btn" data-action="delete-track" title="Eliminar archivo" aria-label="Eliminar ${escapeHtml(track.title)}">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4h6v2"/>
+              </svg>
+            </button>
           </div>
         `;
 
+        card.querySelector('.track-select')?.addEventListener('change', event => {
+          if (event.target.checked) state.selectedTrackIds.add(track.id);
+          else state.selectedTrackIds.delete(track.id);
+          updateListTools();
+        });
+
         card.addEventListener('click', (e) => {
+          if (selecting && !e.target.closest('[data-action]')) {
+            const checkbox = card.querySelector('.track-select');
+            if (checkbox && e.target !== checkbox) checkbox.click();
+            return;
+          }
           const actionBtn = e.target.closest('[data-action]');
           if (actionBtn) {
             e.stopPropagation();
@@ -590,6 +621,7 @@
             if (act === 'fav') toggleFavorite(track.id);
             else if (act === 'addlist') openPlaylistModal(track.id);
             else if (act === 'remove-from-pl') removeTrackFromPlaylist(playlistContextId, track.id);
+            else if (act === 'delete-track') deleteTrack(track.id);
             return;
           }
           playTrack(track.id, queueIds);
@@ -629,7 +661,7 @@
         }
 
         const queueIds = filtered.map(t => t.id);
-        filtered.forEach(t => container.appendChild(createTrackCard(t, queueIds)));
+        filtered.forEach(t => container.appendChild(createTrackCard(t, queueIds, null, 'music')));
       }
 
       function renderVideoList() {
@@ -657,7 +689,7 @@
         }
 
         const queueIds = filtered.map(t => t.id);
-        filtered.forEach(t => container.appendChild(createTrackCard(t, queueIds)));
+        filtered.forEach(t => container.appendChild(createTrackCard(t, queueIds, null, 'videos')));
       }
 
       function renderAllLists() {
@@ -665,6 +697,198 @@
         renderVideoList();
         renderPlaylistPills();
         renderActivePlaylist();
+        updateListTools();
+      }
+
+      function tracksForListContext(context) {
+        if (context === 'music') return state.tracks.filter(track => track.type === 'audio');
+        if (context === 'videos') return state.tracks.filter(track => track.type === 'video');
+        if (!context.startsWith('playlist:')) return [];
+        const id = context.slice('playlist:'.length);
+        const ids = id === 'favorites'
+          ? [...state.favorites]
+          : (state.playlists.find(playlist => playlist.id === id)?.trackIds || []);
+        const tracksById = new Map(state.tracks.map(track => [track.id, track]));
+        return ids.map(trackId => tracksById.get(trackId)).filter(Boolean);
+      }
+
+      function updateListTools() {
+        document.querySelectorAll('.list-tools').forEach(tools => {
+          const context = tools.dataset.listContext;
+          const selecting = state.selectionContext === context;
+          const selectButton = tools.querySelector('[data-list-select]');
+          const deleteButton = tools.querySelector('[data-list-delete]');
+          if (selectButton) {
+            selectButton.textContent = selecting ? 'Cancelar' : 'Seleccionar';
+            selectButton.setAttribute('aria-pressed', String(selecting));
+          }
+          if (deleteButton) {
+            deleteButton.textContent = `Eliminar (${state.selectedTrackIds.size})`;
+            deleteButton.disabled = !selecting || state.selectedTrackIds.size === 0;
+          }
+        });
+      }
+
+      document.querySelectorAll('[data-list-select]').forEach(button => {
+        button.addEventListener('click', () => {
+          const context = button.closest('.list-tools').dataset.listContext;
+          if (state.selectionContext === context) {
+            state.selectionContext = null;
+            state.selectedTrackIds.clear();
+          } else {
+            state.selectionContext = context;
+            state.selectedTrackIds.clear();
+          }
+          renderAllLists();
+        });
+      });
+
+      document.querySelectorAll('[data-list-delete]').forEach(button => {
+        button.addEventListener('click', () => {
+          if (!state.selectedTrackIds.size) return;
+          deleteTracks([...state.selectedTrackIds]);
+        });
+      });
+
+      document.querySelectorAll('[data-list-clear]').forEach(button => {
+        button.addEventListener('click', () => clearList(button.closest('.list-tools').dataset.listContext));
+      });
+
+      function clearList(context) {
+        const tracks = tracksForListContext(context);
+        if (!tracks.length) return showToast('La lista ya está vacía');
+        if (context === 'music' || context === 'videos') {
+          const category = context === 'music' ? 'canciones' : 'videos';
+          if (window.confirm(`¿Eliminar ${tracks.length} ${category} de LarkLite? Los archivos importados se quitarán de la aplicación; los descargados de Download se borrarán del teléfono.`)) {
+            deleteTracks(tracks.map(track => track.id), true);
+          }
+          return;
+        }
+
+        const listName = context === 'playlist:favorites'
+          ? 'Favoritos'
+          : (state.playlists.find(playlist => `playlist:${playlist.id}` === context)?.name || 'esta lista');
+        if (!window.confirm(`¿Vaciar ${listName}? Los archivos permanecerán en tu biblioteca.`)) return;
+        if (context === 'playlist:favorites') {
+          state.favorites.clear();
+          saveJSON(STORAGE_KEYS.FAVORITES, []);
+        } else {
+          const playlist = state.playlists.find(item => `playlist:${item.id}` === context);
+          if (playlist) playlist.trackIds = [];
+          saveJSON(STORAGE_KEYS.PLAYLISTS, state.playlists);
+        }
+        state.selectionContext = null;
+        state.selectedTrackIds.clear();
+        renderAllLists();
+        showToast('Lista vaciada');
+      }
+
+      function deleteTrack(trackId) {
+        const track = state.tracks.find(item => item.id === trackId);
+        if (!track) return;
+        const prompt = track.deviceFile
+          ? `¿Eliminar “${track.name}” permanentemente del teléfono?`
+          : `¿Quitar “${track.name}” de LarkLite? El archivo original permanecerá en su ubicación.`;
+        if (window.confirm(prompt)) deleteTracks([trackId], true);
+      }
+
+      async function deleteTracks(trackIds, confirmed = false) {
+        const ids = new Set(trackIds);
+        const tracks = state.tracks.filter(track => ids.has(track.id));
+        if (!tracks.length) return;
+        if (!confirmed && !window.confirm(`¿Eliminar ${tracks.length} archivo(s) seleccionado(s)? Los archivos de Download se borrarán del teléfono.`)) return;
+
+        const currentWasSelected = ids.has(state.currentTrackId);
+        const oldQueue = [...state.currentQueue];
+        const oldIndex = oldQueue.indexOf(state.currentTrackId);
+        const nextCandidateId = currentWasSelected
+          ? [...oldQueue.slice(oldIndex + 1), ...oldQueue.slice(0, oldIndex), ...state.tracks.map(track => track.id)]
+              .find(id => !ids.has(id) && state.tracks.some(track => track.id === id && track.type === state.tracks.find(item => item.id === state.currentTrackId)?.type))
+          : null;
+
+        if (currentWasSelected) {
+          pauseCurrentMedia();
+          if (nativePlaybackActive) await nativePlayback?.stop().catch(() => {});
+          closeVideoPlayer(false);
+        }
+
+        const removed = [];
+        const errors = [];
+        for (const track of tracks) {
+          try {
+            if (track.deviceFile) {
+              if (!mediaLibrary?.deleteDownload) throw new Error('Android no ofrece la función para eliminar este archivo.');
+              await mediaLibrary.deleteDownload({ uri: track.nativeUri });
+            } else {
+              await removeFileFromDB(track.id);
+            }
+            removed.push(track);
+          } catch (error) {
+            errors.push({ track, error });
+          }
+        }
+
+        const removedIds = new Set(removed.map(track => track.id));
+        for (const track of removed) {
+          if (track.url?.startsWith('blob:')) URL.revokeObjectURL(track.url);
+          state.tracks = state.tracks.filter(item => item.id !== track.id);
+          loadedTrackIds.delete(track.id);
+          state.favorites.delete(track.id);
+          state.playlists.forEach(playlist => {
+            playlist.trackIds = playlist.trackIds.filter(id => id !== track.id);
+          });
+        }
+        saveJSON(STORAGE_KEYS.FAVORITES, [...state.favorites]);
+        saveJSON(STORAGE_KEYS.PLAYLISTS, state.playlists);
+        state.currentQueue = state.currentQueue.filter(id => !removedIds.has(id));
+        state.selectedTrackIds.clear();
+        state.selectionContext = null;
+
+        if (currentWasSelected && removedIds.has(state.currentTrackId)) {
+          if (nextCandidateId && state.tracks.some(track => track.id === nextCandidateId)) {
+            const nextQueue = state.currentQueue.length ? state.currentQueue : state.tracks.map(track => track.id);
+            playTrack(nextCandidateId, nextQueue);
+          } else {
+            clearCurrentTrack();
+          }
+        } else if (currentWasSelected) {
+          const stillAvailable = state.tracks.find(track => track.id === state.currentTrackId);
+          if (stillAvailable) playTrack(stillAvailable.id, state.currentQueue);
+        } else if (nativePlaybackActive && removedIds.size) {
+          await nativePlayback?.removeTracks({ ids: [...removedIds] }).catch(() => {});
+        }
+
+        renderAllLists();
+        updateFullPlayerFavIcon();
+        if (errors.length) {
+          showToast(`${removed.length} eliminado(s); no se pudieron borrar ${errors.length} archivo(s)`);
+          console.warn('No se pudieron eliminar algunos archivos:', errors);
+        } else {
+          showToast(`${removed.length} archivo(s) eliminado(s)`);
+        }
+      }
+
+      function clearCurrentTrack() {
+        nativePlaybackActive = false;
+        nativePlaybackDuration = 0;
+        audioEl.pause();
+        audioEl.removeAttribute('src');
+        audioEl.load();
+        videoEl.pause();
+        videoEl.removeAttribute('src');
+        videoEl.load();
+        state.currentTrackId = null;
+        state.currentQueue = [];
+        state.isPlaying = false;
+        miniPlayer.classList.remove('visible');
+        fullPlayer.classList.remove('open');
+        fullPlayer.setAttribute('aria-hidden', 'true');
+        syncPlayIcons(false);
+        if ('mediaSession' in navigator) {
+          navigator.mediaSession.metadata = null;
+          navigator.mediaSession.playbackState = 'none';
+          try { navigator.mediaSession.setPositionState(); } catch {}
+        }
       }
 
       /* ================= FAVORITES & CUSTOM PLAYLISTS ================= */
@@ -720,6 +944,8 @@
         favBtn.className = `pill-btn ${state.activePlaylistView === 'favorites' ? 'active' : ''}`;
         favBtn.innerHTML = `♥ Favoritos (${state.favorites.size})`;
         favBtn.addEventListener('click', () => {
+          state.selectionContext = null;
+          state.selectedTrackIds.clear();
           state.activePlaylistView = 'favorites';
           renderPlaylistPills();
           renderActivePlaylist();
@@ -731,6 +957,8 @@
           btn.className = `pill-btn ${state.activePlaylistView === pl.id ? 'active' : ''}`;
           btn.textContent = `${pl.name} (${pl.trackIds.length})`;
           btn.addEventListener('click', () => {
+            state.selectionContext = null;
+            state.selectedTrackIds.clear();
             state.activePlaylistView = pl.id;
             renderPlaylistPills();
             renderActivePlaylist();
@@ -743,6 +971,7 @@
         const listEl = document.getElementById('playlistTracksList');
         const titleEl = document.getElementById('activePlaylistTitle');
         const delBtn = document.getElementById('deletePlaylistBtn');
+        document.querySelector('#playlistListHeader .list-tools').dataset.listContext = `playlist:${state.activePlaylistView}`;
         const q = document.getElementById('searchPlaylists').value.trim().toLowerCase();
 
         let targetIds = [];
@@ -776,7 +1005,8 @@
         }
 
         const queueIds = resolved.map(t => t.id);
-        resolved.forEach(t => listEl.appendChild(createTrackCard(t, queueIds, state.activePlaylistView)));
+        resolved.forEach(t => listEl.appendChild(createTrackCard(t, queueIds, state.activePlaylistView, `playlist:${state.activePlaylistView}`)));
+        updateListTools();
       }
 
       /* Playlist Modal */
@@ -910,7 +1140,10 @@
             nativePlayback.playQueue({
               tracks: nativeQueue.map(item => ({ id: item.id, uri: item.nativeUri, title: item.title, artist: item.artist })),
               startIndex: nativeStartIndex
-            }).then(() => syncNativeModes()).catch(error => {
+            }).then(() => {
+              syncNativeModes();
+              updateMediaSession(track);
+            }).catch(error => {
               nativePlaybackActive = false;
               console.warn('No se pudo iniciar el reproductor de Android:', error);
               showToast('No se pudo iniciar esta canción');
@@ -1011,7 +1244,10 @@
       audioEl.addEventListener('ended', () => playNext(true));
       audioEl.addEventListener('loadedmetadata', () => {
         const track = state.tracks.find(item => item.id === state.currentTrackId);
-        if (track?.type === 'audio' && !nativePlaybackActive) updateTrackDuration(track, audioEl.duration);
+        if (track?.type === 'audio' && !nativePlaybackActive) {
+          updateTrackDuration(track, audioEl.duration);
+          updateMediaSessionPosition(audioEl.duration, audioEl.currentTime, audioEl.playbackRate);
+        }
       });
 
       function syncNativeModes() {
@@ -1034,11 +1270,13 @@
             state.currentTrackId = track.id;
             updateMiniAndFullUI(track);
             miniPlayer.classList.add('visible');
+            updateMediaSession(track);
             renderAllLists();
           }
           if (track) {
             updateTrackDuration(track, nativePlaybackDuration);
             syncPlayIcons(playback.playing);
+            updateMediaSessionPosition(nativePlaybackDuration, playback.position, 1);
             if (nativePlaybackDuration > 0 && !isSeekingAudio) {
               const pct = Math.min(100, playback.position / nativePlaybackDuration * 100);
               fpSeek.value = pct;
@@ -1065,7 +1303,7 @@
         document.getElementById('miniProgressFill').style.width = `${pct}%`;
         document.getElementById('fpCurrentTime').textContent = formatTime(audioEl.currentTime);
         document.getElementById('fpDuration').textContent = formatTime(audioEl.duration);
-        updateMediaSessionPosition();
+        updateMediaSessionPosition(audioEl.duration, audioEl.currentTime, audioEl.playbackRate);
       });
 
       fpSeek.addEventListener('input', () => {
@@ -1161,33 +1399,80 @@
       });
 
       /* ================= MEDIA SESSION API (ANDROID LOCK SCREEN) ================= */
+      const mediaArtworkCache = new Map();
+
+      function createMediaArtwork(track) {
+        const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent-color').trim() || '#FACC15';
+        const cacheKey = `${track.id}:${accent}`;
+        if (mediaArtworkCache.has(cacheKey)) return mediaArtworkCache.get(cacheKey);
+        const canvas = document.createElement('canvas');
+        canvas.width = 512;
+        canvas.height = 512;
+        const context = canvas.getContext('2d');
+        context.fillStyle = '#0B0E14';
+        context.fillRect(0, 0, 512, 512);
+        context.fillStyle = accent;
+        context.beginPath();
+        context.arc(256, 256, 190, 0, Math.PI * 2);
+        context.fill();
+        context.fillStyle = '#0B0E14';
+        context.font = 'bold 250px Arial, sans-serif';
+        context.textAlign = 'center';
+        context.textBaseline = 'middle';
+        context.fillText('♪', 256, 270);
+        const artwork = canvas.toDataURL('image/png');
+        mediaArtworkCache.set(cacheKey, artwork);
+        if (mediaArtworkCache.size > 12) mediaArtworkCache.delete(mediaArtworkCache.keys().next().value);
+        return artwork;
+      }
+
       function updateMediaSession(track) {
-        if (!('mediaSession' in navigator)) return;
+        if (!track || !('mediaSession' in navigator) || typeof MediaMetadata === 'undefined') return;
+        const artwork = createMediaArtwork(track);
         navigator.mediaSession.metadata = new MediaMetadata({
           title: track.title,
-          artist: track.artist,
-          album: 'LarkLite Reproductor'
+          artist: track.artist || 'LarkLite',
+          album: track.album || 'LarkLite Reproductor',
+          artwork: [{ src: artwork, sizes: '512x512', type: 'image/png' }]
         });
 
-        navigator.mediaSession.setActionHandler('play', () => nativePlaybackActive ? nativePlayback?.play() : audioEl.play());
-        navigator.mediaSession.setActionHandler('pause', () => nativePlaybackActive ? nativePlayback?.pause() : audioEl.pause());
-        navigator.mediaSession.setActionHandler('previoustrack', playPrev);
-        navigator.mediaSession.setActionHandler('nexttrack', () => playNext(false));
-        navigator.mediaSession.setActionHandler('seekto', (details) => {
-          if (details.seekTime !== undefined) {
+        const handlers = {
+          play: () => nativePlaybackActive ? nativePlayback?.play() : audioEl.play(),
+          pause: () => nativePlaybackActive ? nativePlayback?.pause() : audioEl.pause(),
+          previoustrack: playPrev,
+          nexttrack: () => playNext(false),
+          seekto: details => {
+            if (details.seekTime === undefined) return;
             if (nativePlaybackActive) nativePlayback?.seekTo({ seconds: details.seekTime });
             else audioEl.currentTime = details.seekTime;
           }
+        };
+        Object.entries(handlers).forEach(([action, handler]) => {
+          try { navigator.mediaSession.setActionHandler(action, handler); } catch {}
         });
+        if (nativePlaybackActive) {
+          nativePlayback?.updateMetadata({
+            id: track.id,
+            title: track.title,
+            artist: track.artist || 'LarkLite',
+            album: track.album || 'LarkLite Reproductor',
+            artwork
+          })?.catch(error => console.warn('No se pudo enviar la carátula a Android:', error));
+        }
+        updateMediaSessionPosition(
+          nativePlaybackActive ? nativePlaybackDuration : audioEl.duration,
+          nativePlaybackActive ? 0 : audioEl.currentTime,
+          nativePlaybackActive ? 1 : audioEl.playbackRate
+        );
       }
 
-      function updateMediaSessionPosition() {
-        if ('mediaSession' in navigator && 'setPositionState' in navigator.mediaSession && Number.isFinite(audioEl.duration)) {
+      function updateMediaSessionPosition(duration, position, playbackRate = 1) {
+        if ('mediaSession' in navigator && 'setPositionState' in navigator.mediaSession && Number.isFinite(duration) && duration > 0) {
           try {
             navigator.mediaSession.setPositionState({
-              duration: audioEl.duration,
-              playbackRate: audioEl.playbackRate,
-              position: audioEl.currentTime
+              duration,
+              playbackRate,
+              position: Math.max(0, Math.min(position || 0, duration))
             });
           } catch {}
         }

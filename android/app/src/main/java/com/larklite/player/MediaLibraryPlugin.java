@@ -25,7 +25,8 @@ import java.util.Locale;
 @CapacitorPlugin(
     name = "MediaLibrary",
     permissions = {
-        @Permission(alias = "legacy", strings = { Manifest.permission.READ_EXTERNAL_STORAGE })
+        @Permission(alias = "legacy", strings = { Manifest.permission.READ_EXTERNAL_STORAGE }),
+        @Permission(alias = "legacyWrite", strings = { Manifest.permission.WRITE_EXTERNAL_STORAGE })
     }
 )
 public class MediaLibraryPlugin extends Plugin {
@@ -64,6 +65,68 @@ public class MediaLibraryPlugin extends Plugin {
             call.resolve();
         } catch (Exception exception) {
             call.reject("No se pudo abrir la configuración de acceso a archivos.", exception);
+        }
+    }
+
+    @PluginMethod
+    public void deleteDownload(PluginCall call) {
+        String uriValue = call.getString("uri");
+        if (uriValue == null || uriValue.isEmpty()) {
+            call.reject("No se recibió la ubicación del archivo.");
+            return;
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            if (!Environment.isExternalStorageManager()) {
+                call.reject("Activa el acceso a archivos para eliminar elementos de Download.");
+                return;
+            }
+            deleteDownloadFile(call, uriValue);
+            return;
+        }
+        if (getPermissionState("legacyWrite") == PermissionState.GRANTED) {
+            deleteDownloadFile(call, uriValue);
+        } else {
+            requestPermissionForAlias("legacyWrite", call, "legacyWritePermissionCallback");
+        }
+    }
+
+    @PermissionCallback
+    private void legacyWritePermissionCallback(PluginCall call) {
+        String uriValue = call.getString("uri");
+        if (getPermissionState("legacyWrite") == PermissionState.GRANTED && uriValue != null) {
+            deleteDownloadFile(call, uriValue);
+        } else {
+            call.reject("Permite el acceso de escritura para eliminar el archivo.");
+        }
+    }
+
+    private void deleteDownloadFile(PluginCall call, String uriValue) {
+        try {
+            Uri uri = Uri.parse(uriValue);
+            if (!"file".equalsIgnoreCase(uri.getScheme())) {
+                call.reject("Solo se pueden eliminar archivos locales de Download.");
+                return;
+            }
+            File downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS).getCanonicalFile();
+            File target = new File(uri.getPath()).getCanonicalFile();
+            String downloadsPath = downloads.getPath() + File.separator;
+            String targetPath = target.getPath();
+            String lower = targetPath.toLowerCase(Locale.ROOT);
+            if (!targetPath.startsWith(downloadsPath)
+                    || !(lower.endsWith(".mp3") || lower.endsWith(".mp4"))
+                    || !target.isFile()) {
+                call.reject("El archivo ya no existe o está fuera de Download.");
+                return;
+            }
+            if (!target.delete()) {
+                call.reject("Android no pudo eliminar el archivo.");
+                return;
+            }
+            JSObject result = new JSObject();
+            result.put("deleted", true);
+            call.resolve(result);
+        } catch (Exception exception) {
+            call.reject("No se pudo eliminar el archivo del teléfono.", exception);
         }
     }
 
@@ -116,3 +179,4 @@ public class MediaLibraryPlugin extends Plugin {
         }
     }
 }
+
